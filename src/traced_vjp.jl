@@ -50,8 +50,7 @@ throw_traced_autodiff(what::AbstractString) = throw(ArgumentError(
     "$what cannot be differentiated under Reactant's own `@compile`/`@jit`: Enzyme-JAX cannot differentiate the " *
     "kernel's custom call (no custom reverse rules yet; see EnzymeAD/Enzyme#2516). Compile the program with " *
     "`KernelDispatch.@compile f(args...)` (or `KernelDispatch.compile_autodiff(f, args...)`) instead, which runs the " *
-    "op's `backward` for the call, or switch the kernel off for programs that are differentiated. " *
-    "`KernelDispatch.KERNEL_IN_TRACED_AUTODIFF[] = true` disables this check once Enzyme-JAX supports it."
+    "op's `backward` for the call, or switch the kernel off for programs that are differentiated."
 ))
 
 struct OpForward{O,K}

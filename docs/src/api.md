@@ -125,6 +125,12 @@ release!
 ```@docs
 tracing
 untraced
+@compile
+compile_autodiff
+code_autodiff
+compile_traced
+traced_vjp_call
 traced_autodiff
+traced_autodiff_call
 KERNEL_IN_TRACED_AUTODIFF
 ```

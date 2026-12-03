@@ -126,9 +126,10 @@ traced_autodiff(x) = false
 """
     KERNEL_IN_TRACED_AUTODIFF
 
-`Ref{Bool}`, default `false`. With `false`, a kernel call traced inside Reactant autodiff throws (see
-[`traced_autodiff`](@ref)). Set it to `true` once the Enzyme-JAX in use can differentiate a custom
-call through its attached reverse rule.
+`Ref{Bool}`, default `false`, for developing KernelDispatch. With `false`, a kernel op called inside Reactant autodiff
+is handled as [`traced_autodiff`](@ref) describes. `true` skips that check, so the op runs `forward` as it does outside
+autodiff, in [`KernelDispatch.@compile`](@ref KernelDispatch.@compile) too. No reverse rule is attached to the custom
+call, so this does not make the call differentiable.
 """
 const KERNEL_IN_TRACED_AUTODIFF = Ref(false)
 

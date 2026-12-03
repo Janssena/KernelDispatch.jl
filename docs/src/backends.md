@@ -22,10 +22,6 @@ and how each is launched:
 |:--|:--|:--|
 | Metal | Metal.jl | `mps.metal_kernel_lib` custom call (jax-mps) |
 | CUDA | CUDA.jl driver launch | `triton_kernel_call_ffi` custom call (XLA's kernel-call handler) |
-| Float16 and BFloat16, Metal: prebuilt `.metallib` (half and bfloat), KA kernels, `SDPAOps` (FlashAttn and KA), mixed outputs, eager and traced, gradients through Enzyme | tested on Apple silicon |
-| Float16 and BFloat16, CUDA: hand-written PTX and cubin, flat KA binaries, mixed outputs, `SDPAOps`, gradients through Enzyme, eager and traced (BFloat16 needs sm_80 for the native conversions) | tested on an NVIDIA A40 (`test/ext/cuda/half_smoke.jl`) |
-| Argument-type check (signature recorded by `ka_compile`, declared for prebuilt binaries): refused eagerly and from a trace | tested on Metal and on an NVIDIA A40 |
-| Triton kernels in half precision | not tested (the fixtures are `float32`) |
 | ROCm | not implemented | not implemented |
 
 Which backend a call runs on is decided by the arrays: a `MtlArray` or a traced array under a Metal client goes to
@@ -123,8 +119,9 @@ What follows from the handler:
   position and the result aliased to it, so the kernel starts from the array's values (an [`OutArray`](@ref) starts from
   zeros) and the updated array is returned. XLA copies the operand first if it is used afterwards, so the traced program
   stays functional. Not available on Metal under a trace.
-- **Autodiff** through a traced custom call is not supported (Enzyme cannot differentiate one yet); an op's
-  `backward` can be called explicitly.
+- **Autodiff:** Enzyme cannot differentiate a traced custom call yet, so Reactant's own `@compile` refuses a gradient
+  through a kernel op. [`KernelDispatch.@compile`](@ref KernelDispatch.@compile) compiles such a program, running the op's
+  [`backward`](@ref) (see [tutorial 3](tutorials/3-forward-backward-enzyme.md#Under-Reactant)); not yet run on CUDA.
 - **Layouts are declared.** Every operand and result of the call is declared dense with the last dimension fastest
   (`operand_layouts` / `result_layouts`; Reactant reverses a Julia array's dimensions, so this is Julia's column-major
   order, the one kernels read). Without the declaration XLA's GPU compiler may hand the kernel an operand it computed
@@ -195,6 +192,12 @@ Its KA binaries take the kernel-state word and KA's context bytes ahead of their
 arbitrary byte slots, so every binary can be traced and no buffer order is required. The `mps.metal_kernel_lib` handler is a proposal in a jax-mps pull request, not yet in a release. The traced tests
 run only when a plugin that has it is found (`JAX_MPS_PLUGIN=/path/to/libpjrt_plugin_mps.dylib`).
 
+!!! warning "The plugin has to know `bytes_to_zero`"
+    An `OutArray(...; zero=true)` is zeroed by the plugin, asked for with `"bytes_to_zero"` in the output's buffer entry.
+    A plugin that does not know the key ignores it without an error: an accumulating kernel is then right on a fresh
+    buffer and wrong once the plugin reuses one. KernelDispatch cannot detect this, so check a new plugin build by
+    running the traced tests (`test/gpu/traced.test.jl` has one for it).
+
 An eager launch is encoded into a command buffer derived from Metal.jl's own queue, and waits for it unless you opt in to
 [Asynchronous launches](@ref).
 
@@ -239,6 +242,10 @@ benefits from it can say so in its documentation.
 | CUDA, a read-modify-write kernel on an `InOutArray` (eager) and an atomic accumulation (eager and traced) | tested on an NVIDIA A40 |
 | CUDA, an `InOutArray` in a trace (the operand is aliased to the result; the argument itself stays unchanged) | tested on an NVIDIA A40 |
 | CUDA, trifast's triangle-attention kernels (`_fwd`, `_bwd_q`, `_bwd_kv`, `_bwd_b`; `tl.dot`, 3-D grids, 29-40 arguments, up to 57 KB shared memory), cubin and PTX, eager, traced and chained | tested on an NVIDIA A40 against Triton's output and a dense float64 torch reference (float32 only) |
+| Float16 and BFloat16, Metal: prebuilt `.metallib` (half and bfloat), KA kernels, `SDPAOps` (FlashAttn and KA), mixed outputs, eager and traced, gradients through Enzyme | tested on Apple silicon |
+| Float16 and BFloat16, CUDA: hand-written PTX and cubin, flat KA binaries, mixed outputs, `SDPAOps`, gradients through Enzyme, eager and traced (BFloat16 needs sm_80 for the native conversions) | tested on an NVIDIA A40 (`test/ext/cuda/half_smoke.jl`) |
+| Argument-type check (signature recorded by `ka_compile`, declared for prebuilt binaries): refused eagerly and from a trace | tested on Metal and on an NVIDIA A40 |
+| Traced gradients through kernel ops (`KernelDispatch.@compile`) | tested on Metal (Apple silicon) and Reactant's CPU client; not run on CUDA |
 | ROCm | not implemented |
 
 The tests are organised so one test base covers every backend. `test/gpu/` is generic: it runs on whichever backend
@@ -260,7 +267,7 @@ stages 1-12; `HALF_SMOKE_ONLY=10,10c` runs some), each printing PASS or FAIL.
 - A single global device backend per session: [`current_target`](@ref) is `""` when more than one is loaded.
 - Eager launches wait for the device unless [`ASYNC_LAUNCHES`](@ref) is set.
 - Float32, Float16 and BFloat16 are supported. A prebuilt `bfloat` kernel on Metal needs Metal 3.1 (macOS 14); BFloat16 on CUDA
-  needs sm_80 for the native conversions. Triton kernels have been tested in Float32 only. Float64 is out of scope.
+  needs sm_80 for the native conversions. Triton kernels in half precision have been tested with Triton 3.2.0 only. Float64 is out of scope.
   A 2-byte scalar cannot be passed to XLA's handler, so it is refused in a CUDA trace: pass a `Float32` scalar.
 - A launch's argument types are checked only against a known signature: one `ka_compile` recorded, or one given as
   `signature=`. A prebuilt or Triton binary without one warns once and is not checked; the order and meaning of
@@ -271,8 +278,8 @@ stages 1-12; `HALF_SMOKE_ONLY=10,10c` runs some), each printing PASS or FAIL.
 - `InOutArray` is not available in a Metal trace (jax-mps cannot alias a result to an operand).
 - Triton scratch memory (`global_scratch_size > 0`) and thread-block clusters are refused. Other metadata that changes a
   kernel's parameters or launch (`launch_cooperative_grid`, `launch_pdl`, tensor descriptors, `maxnreg`) is currently
-  ignored, not refused; the arguments bound are checked against the compiled signature only if `triton_binary` is given a `signature=` (Triton's metadata has none); only Triton 3.8.0 and
-  sm_86 have been tested.
+  ignored, not refused; the arguments bound are checked against the compiled signature only if `triton_binary` is given a `signature=` (Triton's metadata has none); only Triton 3.2.0 and 3.8.0
+  on sm_86 have been tested.
 - Each traced CUDA launch makes a zero buffer per output; its cost has not been measured.
 - XLA's kernel-call handler keeps one loaded module per kernel name and dynamic shared-memory size for the life of the process, so two
   different binaries with the same entry name and size would run the first one's code (seen with a Triton kernel compiled for
