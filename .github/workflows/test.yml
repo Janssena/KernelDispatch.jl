@@ -36,3 +36,30 @@ jobs:
         run: julia --project=test test/runtests.jl cpu
         env:
           JULIA_TEST_VERBOSE: 'true'
+
+  # The two-stage compile behind `KernelDispatch.@compile` / `compile_autodiff` uses Reactant internals
+  # (ext/KernelDispatchReactantExt/autodiff/compat.jl). The job above tests the newest Reactant; this one the oldest
+  # the compat bound allows, so a bound that is too low fails here instead of in a user's environment.
+  reactant-lower-bound:
+    name: Traced gradients, Reactant at its compat lower bound
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.12'
+      - uses: julia-actions/cache@v2
+      - name: Install test dependencies with the lowest Reactant allowed
+        run: |
+          julia --project=test -e '
+            using Pkg, TOML
+            lo = VersionNumber(TOML.parsefile("Project.toml")["compat"]["Reactant"])
+            Pkg.add(Pkg.PackageSpec(name="Reactant", version=lo))
+            Pkg.pin("Reactant")
+            Pkg.instantiate()
+            Pkg.status("Reactant")'
+      - name: Run the traced-gradient and custom-call tests
+        run: julia --project=test test/runtests.jl traced_vjp traced_vjp_cpu custom_call
+        env:
+          JULIA_TEST_VERBOSE: 'true'
