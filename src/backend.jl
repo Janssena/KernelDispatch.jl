@@ -117,7 +117,9 @@ default; the Reactant extension answers for traced arrays (`Reactant.WITHIN_AUTO
 
 Enzyme-JAX cannot yet differentiate a `stablehlo.custom_call` through an attached reverse rule
 (EnzymeAD/Enzyme#2516), so a kernel call traced inside autodiff THROWS rather than quietly running
-something else in both directions. See [`KERNEL_IN_TRACED_AUTODIFF`](@ref).
+something else in both directions, except in a program compiled with
+[`KernelDispatch.@compile`](@ref KernelDispatch.@compile) or [`compile_autodiff`](@ref), which gives each kernel call
+the op's [`backward`](@ref). See [`KERNEL_IN_TRACED_AUTODIFF`](@ref).
 """
 traced_autodiff(x) = false
 
@@ -129,15 +131,6 @@ traced_autodiff(x) = false
 call through its attached reverse rule.
 """
 const KERNEL_IN_TRACED_AUTODIFF = Ref(false)
-
-throw_traced_autodiff(what::AbstractString) = throw(ArgumentError(
-    "$what cannot be differentiated under Reactant: Enzyme-JAX cannot differentiate the kernel's " *
-    "custom call yet (no custom reverse rules; see EnzymeAD/Enzyme#2516). Use the kernel for " *
-    "forward-only programs, and switch it off for any program that is differentiated. " *
-    "`KernelDispatch.KERNEL_IN_TRACED_AUTODIFF[] = true` disables this check once Enzyme-JAX supports it."))
-
-check_traced_autodiff(x, what::AbstractString) =
-    (traced_autodiff(x) && !KERNEL_IN_TRACED_AUTODIFF[]) && throw_traced_autodiff(what)
 
 """
     tracing() -> Bool
