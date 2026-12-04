@@ -9,6 +9,7 @@ KernelDispatch = "8d34074f-262e-46e2-9f95-b1abcc740b38"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 
 [sources]
+JaxMPSPlugin = {path = "../../lib/JaxMPSPlugin"}
 KernelDispatch = {path = "../.."}
 
 [compat]
@@ -17,6 +18,7 @@ KernelAbstractions = "0.9"
 julia = "1.11"
 
 [extras]
+JaxMPSPlugin = "2b582e67-9fa2-4132-ab14-cde813a432cb"
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
 Enzyme = "7da242da-08ed-463a-9acd-ee780be4f1d9"
 Metal = "dde4c033-4e86-420c-a63e-0dd931031962"
