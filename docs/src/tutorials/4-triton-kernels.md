@@ -402,5 +402,6 @@ wrote) in one traced program. All of that is in `test/ext/cuda/trifast.test.jl`,
 ### What is and is not validated
 
 Tested on an NVIDIA A40 with Triton 3.8.0: small kernels (shared memory, a dropped argument, an output first), a
-read-modify-write and an atomic accumulation, and trifast's four kernels (Float32), all eager and traced. Not covered:
-other Triton versions and GPUs, Float16/BFloat16, differentiation through the kernels, autotuning, and performance.
+read-modify-write and an atomic accumulation, and trifast's four kernels (Float32), all eager and traced. Small test
+kernels are also tested with Triton 3.2.0, including in Float16 and BFloat16. Not covered: other Triton versions and GPUs,
+half precision with Triton 3.8.0, differentiation through the kernels, autotuning, and performance.

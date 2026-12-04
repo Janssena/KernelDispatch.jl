@@ -1,5 +1,53 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Traced gradients through kernels: `KernelDispatch.@compile f(args...)`.** It is `Reactant.@compile` (same syntax and
+  options, keyword arguments and broadcast calls included), but a program whose differentiated code (`Enzyme.gradient`, `Enzyme.autodiff`) calls kernel ops compiles
+  too, each kernel call differentiated by its op's own `backward` with the kernel selected when compiling. A program
+  without such calls is compiled by Reactant itself, traced once. Not exported, so it does not clash with
+  `Reactant.@compile`. `KernelDispatch.compile_autodiff(f, args...; kwargs...)` is the explicit form, and
+  `KernelDispatch.code_autodiff(f, args...)` returns the rewritten MLIR.
+  - How it works: while tracing, each kernel call inside autodiff becomes a call to a differentiable stand-in function
+    (`KernelDispatch.traced_vjp_call(fwd, bwd, args, label)`, the one seam: any forward/backward pair works). Reactant's
+    passes and Enzyme run, then the stand-ins' calls are pointed at the op's `forward` and their derivatives' calls at
+    its `backward`, after checking every signature (a mismatch is a compile error, never a wrong gradient). The result
+    is compiled as a second program with Reactant's full pipeline.
+  - A call's floating-point arguments are packed into one buffer per element type, and its outputs likewise, so Enzyme
+    can only trim a whole buffer from a derivative (all of one element type constant, or unused); `f` is then traced a
+    second time with a backward shaped to match. The `backward` gets a recomputed `forward`'s outputs; XLA merges the
+    recomputation with the original call.
+  - Supported: whatever arguments and results `Reactant.@compile` takes (Lux parameters, a `ReactantRNG`, views, custom
+    structs), which Reactant itself takes apart and rebuilds; op arguments that are arrays or traced numbers, positional
+    or inside `Tuple`s and `NamedTuple`s; kernel calls inside `@trace` loops; updated arguments (written back);
+    Reactant's compile options. Refused with an error: forward mode, complex op arguments, device arrays the function
+    captures instead of taking as arguments, an update that changes an array's size or stores a new one, a `backward`
+    whose gradients do not fit the arguments.
+  - The packing, the session state and the redirect decision are backend-neutral (`src/traced_vjp.jl`, tested on the
+    host). The MLIR work is in the Reactant extension, and every Reactant internal it uses sits in one file
+    (`ext/KernelDispatchReactantExt/autodiff/compat.jl`), checked against Reactant's own conventions at run time
+    rather than assumed.
+  - Tests: `test/cpu/traced_vjp.test.jl` (section `traced_vjp`); `test/ext/reactant/traced_vjp.test.jl` (section
+    `traced_vjp_cpu`, on Reactant's CPU client, so in CI), with backwards that are deliberately not the forward's
+    derivative, so a gradient shows whose rule ran; `test/gpu/traced_autodiff.test.jl` (section `traced_autodiff`) on
+    the device with real kernels. A second CI job runs them with Reactant at its compat lower bound.
+  - Tested on Metal (jax-mps 0.11.2 with a plugin that takes `bytes_to_zero`, M1 Pro): the full suite passes with Reactant 0.2.295, and the host sections
+    with Reactant 0.2.279 (the compat lower bound), 0.2.295 and 0.2.309. Also checked outside the suite with
+    Reactant 0.2.309, through `KernelDispatch.@compile`, on LuxTriangleAttention's SDPA kernels inside a LuxAlphaFold2
+    model (two `MSARowAttentionPairBias` layers and an `MSAColumnAttention`): all 31 parameter gradients matched the
+    `use_kernel=false` model to about 2e-6, on each of three successive runs. Not run on CUDA yet.
+- `KernelDispatch.traced_autodiff_call(op, a, args)`: what an op call traced inside autodiff does. It throws, as
+  before, unless `@compile` / `compile_autodiff` is tracing.
+
+### Changed
+
+- The error for a kernel op differentiated under Reactant's own `@compile`/`@jit` now points to `KernelDispatch.@compile`.
+- **Metal, traced:** a zero-filled output is requested with `"bytes_to_zero": n` instead of `"zero_init": true`. The
+  jax-mps plugin has to know the new key: one that does not ignores it silently, and accumulating kernels give wrong
+  results once a buffer is reused.
+
 ## 0.2.2 - 2026-11-05
 
 ### Added

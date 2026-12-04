@@ -166,8 +166,8 @@ the details.
 ## Automatic differentiation
 
 - **Eager Enzyme:** one rule on `forward(op, kernel, args...)` covers every op and runs your `backward`.
-- **Under Reactant:** call `backward` directly. Enzyme-JAX cannot differentiate a custom call yet
-  (EnzymeAD/Enzyme#2516), so a gradient traced *through* a kernel throws.
+- **Under Reactant:** compile with `KernelDispatch.@compile` instead of `Reactant.@compile`, and each kernel op in the differentiated code runs your `backward`. Reverse mode only. Under Reactant's own `@compile` and `@jit`, a gradient traced *through* a kernel throws, because Enzyme-JAX cannot differentiate a custom
+  call yet (EnzymeAD/Enzyme#2516).
 
 ## Tests
 

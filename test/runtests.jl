@@ -25,9 +25,11 @@ const KD = KernelDispatch
 
 const VERBOSE = lowercase(get(ENV, "JULIA_TEST_VERBOSE", "false")) in ("true", "1", "yes")
 
-const CPU_SECTIONS = ["kernels", "inference", "preferences", "device_utils", "sdpa", "binary_checks", "signature", "triton"]
-const EXT_HOST_SECTIONS = ["custom_call", "cuda_launch", "cuda_flat"]      # ext/, no device needed
-const GPU_SECTIONS = ["conformance", "launch", "async", "gpu_inference", "gpu_sdpa", "gpu_device_utils", "mismatch", "traced"]
+const CPU_SECTIONS = ["kernels", "inference", "preferences", "device_utils", "sdpa", "binary_checks", "signature", "triton",
+    "traced_vjp"]
+const EXT_HOST_SECTIONS = ["custom_call", "cuda_launch", "cuda_flat", "traced_vjp_cpu"]      # ext/, no device needed
+const GPU_SECTIONS = ["conformance", "launch", "async", "gpu_inference", "gpu_sdpa", "gpu_device_utils", "mismatch", "traced",
+    "traced_autodiff"]
 const EXT_GPU_SECTIONS = ["ext_cuda", "reactant", "enzyme"]                                       # ext/, needs that backend's device
 const GROUPS = ["cpu", "gpu", "ext"]
 known = [GROUPS; CPU_SECTIONS; EXT_HOST_SECTIONS; GPU_SECTIONS; EXT_GPU_SECTIONS]
@@ -86,6 +88,10 @@ has_gpu || !needs_gpu || @warn "the GPU section is skipped: no usable GPU backen
             include("cpu/triton.test.jl")
         end
 
+        cpu("traced_vjp") && @testset verbose = VERBOSE "traced gradients: packing and redirects (no Reactant)" begin
+            include("cpu/traced_vjp.test.jl")
+        end
+
     end
 
     # Backend-specific tests that need no device: Reactant on the CPU client, or a child process that loads the
@@ -101,6 +107,10 @@ has_gpu || !needs_gpu || @warn "the GPU section is skipped: no usable GPU backen
 
         ext_host("cuda_flat") && @testset verbose = VERBOSE "CUDA: flat KA layout (host only)" begin
             include("ext/cuda/flat_layout.test.jl")
+        end
+
+        ext_host("traced_vjp_cpu") && @testset verbose = VERBOSE "Reactant: traced gradients through kernels (CPU client)" begin
+            include("ext/reactant/traced_vjp.test.jl")
         end
     end
 
@@ -149,6 +159,10 @@ has_gpu || !needs_gpu || @warn "the GPU section is skipped: no usable GPU backen
 
             gpu("traced") && @testset verbose = VERBOSE "Traced (Reactant)" begin
                 include("gpu/traced.test.jl")
+            end
+
+            gpu("traced_autodiff") && @testset verbose = VERBOSE "Traced gradients through kernels (compile_autodiff)" begin
+                include("gpu/traced_autodiff.test.jl")
             end
 
             ext_gpu("ext_cuda") && GPU === :cuda && @testset verbose = VERBOSE "CUDA extension" begin
