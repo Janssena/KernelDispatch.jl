@@ -4,6 +4,7 @@ version = "0.2.2"
 authors = ["Janssena <alexanderjanssen@live.com>"]
 
 [deps]
+JaxMPSPlugin = "2b582e67-9fa2-4132-ab14-cde813a432cb"
 KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
 Preferences = "21216c6a-2e73-6563-6e65-726566657250"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
@@ -20,9 +21,13 @@ KernelDispatchEnzymeExt = "Enzyme"
 KernelDispatchMetalExt = "Metal"
 KernelDispatchReactantExt = "Reactant"
 
+[sources]
+JaxMPSPlugin = {path = "lib/JaxMPSPlugin"}
+
 [compat]
 CUDA = "6"
 Enzyme = "0.13"
+JaxMPSPlugin = "0.1"
 KernelAbstractions = "0.9"
 Metal = "1.10, 1.11"
 Preferences = "1.4"

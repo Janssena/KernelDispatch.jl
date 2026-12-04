@@ -1,5 +1,8 @@
 _le_bytes(x) = "[" * join(Int.(reinterpret(UInt8, [x])), ",") * "]"
 
+# The size in bytes of result `i` (0-based).
+_nbytes(eltypes, shapes, i) = sizeof(eltypes[i+1]) * prod(shapes[i+1]; init=1)
+
 """
     _metal_kernel_lib(name, libpath, operands, result_shapes, layout; grid,
         result_eltypes) -> results
@@ -7,7 +10,8 @@ _le_bytes(x) = "[" * join(Int.(reinterpret(UInt8, [x])), ",") * "]"
 [`_embed_custom_call`](@ref) targeting `"mps.metal_kernel_lib"`, jax-mps' dispatcher for a named
 kernel inside a pre-compiled `.metallib`. `layout` is the kernel's argument table in order, as
 `(:in, i)`, `(:out, i)`, `(:out_zero, i)` or `(:bytes, payload)`. `:out_zero` is an output jax-mps
-zero-fills before dispatch (`"zero_init"`), for a kernel that accumulates into it.
+zeroes before dispatch, for a kernel that accumulates into it: its entry carries `"bytes_to_zero"`, the
+output's size in bytes, as jaxlib's `triton_kernel_call` takes it per buffer.
 
 Two things are easy to get wrong and are silent when wrong: the `backend_config` JSON must include
 `api_version = 1`, and dispatch must be by *threadgroups*, matching how the compiled kernel indexes
@@ -25,7 +29,7 @@ function _metal_kernel_lib(name, libpath, operands, result_shapes, layout; grid,
         kind, val = entry
         s = i - 1
         kind === :bytes ? "{\"slot\":$s,\"kind\":\"bytes\",\"bytes\":$val}" :
-        kind === :out_zero ? "{\"slot\":$s,\"kind\":\"output\",\"arg\":$val,\"zero_init\":true}" :
+        kind === :out_zero ? "{\"slot\":$s,\"kind\":\"output\",\"arg\":$val,\"bytes_to_zero\":$(_nbytes(result_eltypes, result_shapes, val))}" :
         "{\"slot\":$s,\"kind\":\"$(kind === :in ? "input" : "output")\",\"arg\":$val}"
     end
 

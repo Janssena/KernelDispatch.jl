@@ -27,12 +27,12 @@ emit(f, args...) = repr(Reactant.@code_hlo optimize = false donated_args = :none
         @test occursin("\\22dispatch\\22:\\22threadgroups\\22", ir)             # by threadgroups, as the kernel indexes
         @test occursin("\\22kind\\22:\\22input\\22", ir) && occursin("\\22kind\\22:\\22output\\22", ir)
         @test occursin("\\22kind\\22:\\22bytes\\22,\\22bytes\\22:[1,2,3]", ir)
-        @test !occursin("zero_init", ir)
+        @test !occursin("bytes_to_zero", ir)
     end
 
     @testset "an output that accumulates is zero-filled by jax-mps" begin
         ir = emit(lib(Any[(:out_zero, 0), (:in, 0)]), x)
-        @test occursin("\\22zero_init\\22:true", ir)
+        @test occursin("\\22bytes_to_zero\\22:16", ir)                    # 4 Float32s
     end
 
     @testset "an InOutArray cannot be traced on Metal" begin

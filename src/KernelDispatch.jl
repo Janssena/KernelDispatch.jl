@@ -8,6 +8,9 @@ variants picked from the inputs. See the documentation for tutorials and the API
 module KernelDispatch
 
 import Preferences
+# Registers jax-mps as Reactant's "mps" backend once Metal and Reactant are loaded; it owns the plugin, which a
+# process can load only once. Costs nothing elsewhere.
+import JaxMPSPlugin
 
 using TOML
 using KernelAbstractions

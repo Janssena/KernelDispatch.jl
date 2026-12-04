@@ -189,8 +189,31 @@ GPU-less node would be looked up in the wrong place on the GPU node. So:
 Metal launches `.metallib` binaries (prebuilt, or compiled from a KA kernel by [`ka_compile`](@ref)) through Metal.jl.
 Its KA binaries take the kernel-state word and KA's context bytes ahead of their arguments. A traced launch is a
 `mps.metal_kernel_lib` custom call for the [jax-mps](https://github.com/tillahoffmann/jax-mps) plugin, which takes
-arbitrary byte slots, so every binary can be traced and no buffer order is required. The `mps.metal_kernel_lib` handler is a proposal in a jax-mps pull request, not yet in a release. The traced tests
-run only when a plugin that has it is found (`JAX_MPS_PLUGIN=/path/to/libpjrt_plugin_mps.dylib`).
+arbitrary byte slots, so every binary can be traced and no buffer order is required. The `mps.metal_kernel_lib` handler is a proposal in a jax-mps pull request, not yet in a release, so the plugin has to be a build of
+[the fork that has it](https://github.com/Janssena/jax-mps).
+
+### The jax-mps plugin
+
+With `Metal` and `Reactant` both loaded, on Apple silicon with macOS 14 or later, the plugin is Reactant's `"mps"`
+backend:
+
+```julia
+using KernelDispatch, Metal, Reactant
+Reactant.set_default_backend("mps")
+```
+
+[JaxMPSPlugin](https://github.com/Janssena/KernelDispatch.jl/tree/main/lib/JaxMPSPlugin), a dependency of
+KernelDispatch, registers it. The build is downloaded on Reactant's first use; set
+`JAX_MPS_PLUGIN=/path/to/libpjrt_plugin_mps.dylib` (with `mlx.metallib` next to the library) before loading to use your
+own instead. The traced tests run only when the plugin loads.
+
+- Reactant's default stays the CPU until you call `set_default_backend("mps")`.
+- Reactant creates the client of every registered backend on its first use, so the Metal client exists (and logs its
+  start-up lines) even in a program that stays on the CPU.
+- The name is `"mps"`: `set_default_backend("gpu")` does not find it.
+- A process can load a jax-mps plugin only once: do not also call `MakeClientUsingPluginAPI`, take this client,
+  `Reactant.XLA.client("mps")`. A package that needs the plugin should depend on JaxMPSPlugin.
+- If Reactant rebuilds its clients, as its distributed set-up does, the `"mps"` client cannot be made again.
 
 !!! warning "The plugin has to know `bytes_to_zero`"
     An `OutArray(...; zero=true)` is zeroed by the plugin, asked for with `"bytes_to_zero"` in the output's buffer entry.

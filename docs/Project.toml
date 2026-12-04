@@ -1,9 +1,11 @@
 [deps]
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+JaxMPSPlugin = "2b582e67-9fa2-4132-ab14-cde813a432cb"
 KernelDispatch = "8d34074f-262e-46e2-9f95-b1abcc740b38"
 LiveServer = "16fef848-5104-11e9-1b77-fb7a48bbb589"
 
 [sources]
+JaxMPSPlugin = {path = "../lib/JaxMPSPlugin"}
 KernelDispatch = {path = ".."}
 
 [compat]

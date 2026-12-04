@@ -38,6 +38,12 @@
     Reactant 0.2.309, through `KernelDispatch.@compile`, on LuxTriangleAttention's SDPA kernels inside a LuxAlphaFold2
     model (two `MSARowAttentionPairBias` layers and an `MSAColumnAttention`): all 31 parameter gradients matched the
     `use_kernel=false` model to about 2e-6, on each of three successive runs. Not run on CUDA yet.
+- **The jax-mps plugin is Reactant's `"mps"` backend** once `Metal` and `Reactant` are loaded (Apple silicon, macOS 14
+  or later): `Reactant.set_default_backend("mps")` replaces creating the client by hand, which now fails if the
+  registered client exists (a process can load the plugin only once). The CPU stays the default. A new dependency does
+  this, **JaxMPSPlugin** (`lib/JaxMPSPlugin`), which other packages can depend on without KernelDispatch: it pins a build
+  of the [jax-mps fork](https://github.com/Janssena/jax-mps) as a lazy artifact, downloaded on Reactant's first use, and
+  `JAX_MPS_PLUGIN` replaces it.
 - `KernelDispatch.traced_autodiff_call(op, a, args)`: what an op call traced inside autodiff does. It throws, as
   before, unless `@compile` / `compile_autodiff` is tracing.
 
