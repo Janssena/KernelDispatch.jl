@@ -1,8 +1,10 @@
 module KernelDispatchReactantExt
 
-# Note: A gradient traced THROUGH such a call throws (`traced_autodiff`): Enzyme-JAX cannot differentiate
-# a custom call yet (EnzymeAD/Enzyme#2516). `_attach_reverse_rule!` (custom_call.jl) is kept for when
-# it can. Calling an op's `backward` on traced arrays works today: it is ordinary traced code.
+# Note: under Reactant's own `@compile`, a gradient traced THROUGH such a call throws (`traced_autodiff`): Enzyme-JAX
+# cannot differentiate a custom call yet (EnzymeAD/Enzyme#2516). `KernelDispatch.compile_autodiff` / 
+# `KernelDispatch.@compile` (autodiff/) CAN compile such a program, giving each kernel call its op's `backward`. 
+# `_attach_reverse_rule!` (custom_call.jl) is kept for when Enzyme-JAX can take a rule on the call itself. Calling an 
+# op's `backward` on traced arrays is ordinary traced code.
 
 using KernelDispatch
 using Reactant: Reactant, AnyTracedRArray, TracedRNumber
@@ -41,6 +43,10 @@ KD.device_zeros(::AnyTracedRArray, ::Type{T}, dims::Integer...) where {T} =
 include("KernelDispatchReactantExt/custom_call.jl")
 include("KernelDispatchReactantExt/metal.jl")
 include("KernelDispatchReactantExt/cuda.jl")
+include("KernelDispatchReactantExt/autodiff/compat.jl")
+include("KernelDispatchReactantExt/autodiff/standin.jl")
+include("KernelDispatchReactantExt/autodiff/rewrite.jl")
+include("KernelDispatchReactantExt/autodiff/program.jl")
 
 _mat(x) = Reactant.TracedUtils.materialize_traced_array(x)
 

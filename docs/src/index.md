@@ -37,8 +37,8 @@ them (a `BFloat16` output next to a `Float32` one, half-precision buffers with a
 element type through the variant key, so one op can ship a binary per precision, and what a kernel accumulates in is its
 own choice (the example `SDPAOps` reads and writes `T` and sums in `Float32`). A binary carries the types it was compiled
 for, and a launch with other types is refused instead of computing garbage (see *Argument types are checked* below).
-`Float64` is not a goal. Kernels compiled by Triton are the exception to "all three": the Triton fixtures are `float32`, so
-Triton in half precision has not been tested. A 2-byte scalar cannot be passed to XLA's handler on CUDA, so it is refused
+`Float64` is not a goal. Kernels compiled by Triton are the exception: in half precision they
+are tested with Triton 3.2.0 only. A 2-byte scalar cannot be passed to XLA's handler on CUDA, so it is refused
 in a trace (pass a `Float32` scalar, as the half-precision kernels here do).
 
 **Argument types are checked.** A binary takes raw pointers and bits scalars, so one compiled for `float*` and handed a `Float16`
@@ -140,8 +140,10 @@ A KernelAbstractions kernel joins the op the same way, with its own `forward` an
 
 - **Eager Enzyme:** one rule on `forward(op, kernel, args...)` covers every op and runs your
   [`backward`](@ref), so Enzyme never enters your `forward` or the binary.
-- **Under Reactant:** call `backward` directly. A gradient traced *through* a kernel throws, because
-  Enzyme-JAX cannot differentiate a custom call yet. There is a work in progress PR in Enzyme to address this:
+- **Under Reactant:** compile with [`KernelDispatch.@compile`](@ref KernelDispatch.@compile) instead of
+  `Reactant.@compile`, and each kernel op in the differentiated code runs your [`backward`](@ref). Reverse mode only;
+  tested on Metal, not yet on CUDA. Under Reactant's own `@compile` and `@jit`, a gradient traced *through* a kernel
+  throws, because Enzyme-JAX cannot differentiate a custom call yet. There is a work in progress PR in Enzyme to address this:
   [EnzymeAD/Enzyme#2516](https://github.com/EnzymeAD/Enzyme/issues/2516).
 
 See [tutorial 3](tutorials/3-forward-backward-enzyme.md) for details.

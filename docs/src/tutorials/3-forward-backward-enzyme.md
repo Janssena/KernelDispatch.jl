@@ -167,10 +167,54 @@ o, gq, gk, gv = gpu_grads(qd, kd, vd, w)
 ### Under Reactant
 
 In a Reactant-compiled program the forward is a custom call that names the binary. Enzyme-JAX can't
-differentiate a custom call yet (EnzymeAD/Enzyme#2516), so a gradient traced *through* the op throws
-instead of silently giving a wrong answer. Call `backward` directly on the traced arrays instead; it is
-ordinary traced code, and a `:bwd` binary becomes a custom call of its own. Once Enzyme-JAX supports
-it, `KernelDispatch.KERNEL_IN_TRACED_AUTODIFF[] = true` lifts the check.
+differentiate a custom call yet (EnzymeAD/Enzyme#2516), so under Reactant's own `@compile` and `@jit` a
+gradient traced *through* the op throws instead of silently giving a wrong answer.
+
+Compile such a program with `KernelDispatch.@compile` instead. It takes the same options as `Reactant.@compile`
+and returns a callable:
+
+```julia
+using Reactant, Enzyme
+
+loss(q, k, v, w) = sum(SDPA()(q, k, v) .* w)
+grads(q, k, v, w) = Enzyme.gradient(Reverse, loss, q, k, v, Const(w))
+
+args = map(Reactant.to_rarray, (q, k, v, w))
+g = KernelDispatch.@compile grads(args...)
+gq, gk, gv, _ = g(args...)
+```
+
+Each kernel op called inside the differentiated code runs its `forward` binary, and its derivative is the op's
+`backward`: a `:bwd` binary, or plain traced Julia as SDPAOps' is. A program without such calls is compiled by
+`Reactant.@compile` itself, traced once, so `KernelDispatch.@compile` can stand in for it. It reads the call as
+Reactant's macro does: broadcast calls work, and keyword arguments are fixed when compiling. Pass device arrays
+positionally; Reactant does not support them as keywords.
+`KernelDispatch.compile_autodiff(grads, args...)` is the explicit form, which always takes the route below.
+
+How it works: while tracing, each kernel call inside autodiff becomes a call to a differentiable stand-in function.
+Reactant's passes and Enzyme run; Enzyme generates a derivative function for each stand-in. The calls are then pointed
+at functions that run the op's `forward` and `backward`, after checking each signature (a mismatch is a compile error,
+never a wrong gradient), and the result is compiled with Reactant's full pipeline. `KernelDispatch.code_autodiff(grads,
+args...)` returns the rewritten program. The `backward` gets the outputs of a recomputed `forward`, which XLA merges
+with the original call.
+
+- The arguments may be whatever `Reactant.@compile` takes, such as Lux parameters and states, including a state's
+  `ReactantRNG`. Arrays the program updates (in place, an RNG's seed, a mutable struct's field) are written back, as
+  `Reactant.@compile` does. An update that changes an array's size or element type, or stores a device array where the
+  arguments had none, is refused with an error.
+- An op's traced arguments may be arrays or traced numbers, positional or inside `Tuple`s and `NamedTuple`s. Its
+  `forward` returns an array or a tuple of floating-point arrays. Its `backward` gradients follow the arguments'
+  structure; a `nothing`, or a field a `NamedTuple` gradient leaves out, means zeros. A field the argument does not have
+  is an error. Complex arguments are not supported.
+- Kernel calls inside `@trace` loops work.
+- Reverse mode only: `Enzyme.Forward` through a kernel is refused when compiling.
+- Tested on Metal; not yet run on CUDA.
+- The kernel's backend comes from Reactant's default client (`Reactant.set_default_backend`), as for any traced op call.
+- Code that calls `Reactant.@compile` itself, such as another package's training step, is not reached: it still gets
+  the error that points here.
+
+Calling `backward` directly on traced arrays also works under Reactant's own `@compile`; it is ordinary traced code,
+and a `:bwd` binary becomes a custom call of its own.
 
 What the custom call is differs by backend, and so does what a `forward` must respect to be traceable:
 

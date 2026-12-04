@@ -60,7 +60,7 @@ function (op::AbstractKernelOp)(args...)
         return host(op, args...)
     end
 
-    check_traced_autodiff(a, "op `:$(opname(op))`")
+    (traced_autodiff(a) && !KERNEL_IN_TRACED_AUTODIFF[]) && return traced_autodiff_call(op, a, args)
 
     return forward(op, args...)
 end
