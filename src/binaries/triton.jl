@@ -1,12 +1,6 @@
-# Triton-compiled kernels as binaries. Triton (Python) compiles a kernel to a `.cubin` (and `.ptx`) and writes a
-# metadata JSON beside it; `triton_binary` reads that JSON and describes the image as a `KernelBinary`
-# with `abi = :triton`. Nothing here compiles Triton: the user does that, KernelDispatch only launches the output.
-#
-# What distinguishes a Triton binary from an `:explicit` one:
-#   - its dynamic shared memory (`shared` in the metadata) is a launch parameter: `KernelBinary.shared_mem`;
-#   - recent Triton versions declare hidden trailing pointer parameters after the kernel's own (a global scratch
-#     and a profiling pointer, both unused by kernels that need no scratch): the launcher passes that many null
-#     pointers after the arguments (`trailing_pointers`, kept in `params.scratch_pointers`).
+# Triton-compiled kernels as binaries. Triton (Python) compiles a kernel to a `.cubin` (and `.ptx`) and writes a metadata
+# JSON beside it; `triton_binary` reads that JSON and describes the image as a `KernelBinary` with `abi = :triton`.
+# Nothing here compiles Triton: the user does that, KernelDispatch only launches the output.
 
 """
     triton_binary(metadata_json; image=nothing, tile=1, params=(;), scratch_pointers=nothing, signature=nothing) -> KernelBinary
@@ -45,7 +39,7 @@ function triton_binary(json::AbstractString; image::Union{Nothing,AbstractString
         params::NamedTuple=NamedTuple(), scratch_pointers::Union{Nothing,Integer}=nothing, signature=nothing)
     isfile(json) || throw(ArgumentError("Triton metadata `$json` not found"))
     meta = try
-        _json_parse(read(json, String))
+        JSON.parse(read(json, String))
     catch e
         throw(ArgumentError("`$json` is not valid JSON: $(sprint(showerror, e))"))
     end
@@ -102,98 +96,3 @@ trailing_pointers(b::KernelBinary) = getfield(b, :abi) === :triton ? Int(get(b.p
 
 # A Triton binary takes nothing ahead of its arguments, and is dispatched on its programs' grid as is.
 abi_prelude_and_grid(::Val{:triton}, ::KernelBackend, ::KernelBinary, groups) = (Any[], groups)
-
-# --- a JSON reader, just enough for Triton's metadata -----------------------------------------------------------
-
-# Objects become `Dict{String,Any}`, arrays `Vector{Any}`, numbers `Int` or `Float64`, plus strings, `Bool` and
-# `nothing`. Strict enough to reject garbage, small enough not to need a dependency.
-function _json_parse(s::AbstractString)
-    str = String(s)
-    n = ncodeunits(str)
-    i = 1
-    peek() = i <= n ? str[i] : '\0'
-    function skipws()
-        while i <= n && isspace(str[i])
-            i = nextind(str, i)
-        end
-    end
-    function expect(c::Char)
-        peek() == c || error("expected '$c' at byte $i")
-        i = nextind(str, i)
-    end
-    function literal(word, val)
-        stop = i + ncodeunits(word) - 1
-        (stop <= n && str[i:stop] == word) || error("unexpected token at byte $i")
-        i = stop + 1
-        return val
-    end
-    function string_()
-        expect('"')
-        io = IOBuffer()
-        while true
-            i <= n || error("unterminated string")
-            c = str[i]; i = nextind(str, i)
-            c == '"' && break
-            if c == '\\'
-                e = str[i]; i = nextind(str, i)
-                if e == 'u'
-                    cp = parse(UInt32, str[i:i+3]; base=16); i += 4
-                    write(io, Char(cp))
-                else
-                    write(io, get(Dict('n' => '\n', 't' => '\t', 'r' => '\r', 'b' => '\b', 'f' => '\f'), e, e))
-                end
-            else
-                write(io, c)
-            end
-        end
-        return String(take!(io))
-    end
-    function value()
-        skipws()
-        c = peek()
-        if c == '{'
-            expect('{'); d = Dict{String,Any}(); skipws()
-            if peek() == '}'
-                expect('}'); return d
-            end
-            while true
-                skipws(); k = string_(); skipws(); expect(':')
-                d[k] = value(); skipws()
-                peek() == ',' ? expect(',') : (expect('}'); break)
-            end
-            return d
-        elseif c == '['
-            expect('['); a = Any[]; skipws()
-            if peek() == ']'
-                expect(']'); return a
-            end
-            while true
-                push!(a, value()); skipws()
-                peek() == ',' ? expect(',') : (expect(']'); break)
-            end
-            return a
-        elseif c == '"'
-            return string_()
-        elseif c == 't'
-            return literal("true", true)
-        elseif c == 'f'
-            return literal("false", false)
-        elseif c == 'n'
-            return literal("null", nothing)
-        else
-            j = i
-            while j <= n && str[j] in "+-0123456789.eE"
-                j += 1
-            end
-            j > i || error("unexpected character '$c' at byte $i")
-            tok = str[i:j-1]; i = j
-            x = something(tryparse(Int, tok), tryparse(Float64, tok), Some(nothing))
-            isnothing(x) && error("bad number `$tok`")
-            return x
-        end
-    end
-    v = value()
-    skipws()
-    i > n || error("trailing characters at byte $i")
-    return v
-end
