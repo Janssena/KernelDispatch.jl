@@ -1,18 +1,22 @@
 module KernelDispatchReactantExt
 
 # Note: under Reactant's own `@compile`, a gradient traced THROUGH such a call throws (`traced_autodiff`): Enzyme-JAX
-# cannot differentiate a custom call yet (EnzymeAD/Enzyme#2516). `KernelDispatch.compile_autodiff` / 
-# `KernelDispatch.@compile` (autodiff/) CAN compile such a program, giving each kernel call its op's `backward`. 
-# `_attach_reverse_rule!` (custom_call.jl) is kept for when Enzyme-JAX can take a rule on the call itself. Calling an 
-# op's `backward` on traced arrays is ordinary traced code.
+# cannot differentiate a custom call yet (EnzymeAD/Enzyme#2516). `KernelDispatch.Experimental.compile_autodiff` / 
+# `KernelDispatch.Experimental.@compile` (autodiff/) CAN compile such a program, giving each kernel call its op's `backward`. 
+# Calling an op's `backward` on traced arrays is ordinary traced code.
+#
+# Every Reactant name that is not documented sits in compat.jl; autodiff/mlir.jl reads and rewrites MLIR with `MLIR.IR`;
+# the other files use documented API only.
 
 using KernelDispatch
 using Reactant: Reactant, AnyTracedRArray, TracedRNumber
 
 const KD = KernelDispatch
 
+include("KernelDispatchReactantExt/compat.jl")
+
 KD.realtype(::Type{TracedRNumber{T}}) where T = T
-KD.traced_autodiff(::AnyTracedRArray) = Reactant.WITHIN_AUTODIFF[]
+KD.traced_autodiff(::AnyTracedRArray) = within_autodiff()
 
 """
     backend_of(::AnyTracedRArray)
@@ -20,11 +24,11 @@ KD.traced_autodiff(::AnyTracedRArray) = Reactant.WITHIN_AUTODIFF[]
 A traced array is the same Julia type whether it will run on CPU or GPU — only the compiling client
 knows, so this asks it. An unrecognised platform maps to `UnknownBackend`, which falls back.
 """
-KD.backend_of(::Union{Reactant.AnyConcreteRArray,AnyTracedRArray}) = reactant_backend()
+KD.backend_of(::Union{ConcreteArray,AnyTracedRArray}) = reactant_backend()
 
 function reactant_backend()
     platform = try
-        Reactant.XLA.platform_name(Reactant.XLA.default_backend())
+        default_platform()
     catch
         return KD.UnknownBackend()
     end
@@ -38,17 +42,18 @@ function reactant_backend()
 end
 
 KD.device_zeros(::AnyTracedRArray, ::Type{T}, dims::Integer...) where {T} =
-    _mat(Reactant.Ops.fill(zero(T), Int.(dims)))
+    materialize_array(Reactant.Ops.fill(zero(T), Int.(dims)))
 
 include("KernelDispatchReactantExt/custom_call.jl")
 include("KernelDispatchReactantExt/metal.jl")
 include("KernelDispatchReactantExt/cuda.jl")
-include("KernelDispatchReactantExt/autodiff/compat.jl")
+include("KernelDispatchReactantExt/autodiff/mlir.jl")
+include("KernelDispatchReactantExt/autodiff/session.jl")
+include("KernelDispatchReactantExt/autodiff/arguments.jl")
+include("KernelDispatchReactantExt/autodiff/redirects.jl")
 include("KernelDispatchReactantExt/autodiff/standin.jl")
 include("KernelDispatchReactantExt/autodiff/rewrite.jl")
 include("KernelDispatchReactantExt/autodiff/program.jl")
-
-_mat(x) = Reactant.TracedUtils.materialize_traced_array(x)
 
 """
     _rev(x)
@@ -58,7 +63,7 @@ free one. Reactant lays a traced value out row-major over its Julia size; a kern
 column-major Julia layout. The two disagree only about which END of the dimension list is written
 first, so reversing is a pure relabelling XLA folds into the parameter or result layout.
 """
-_rev(x) = _mat(permutedims(x, ntuple(i -> ndims(x) - i + 1, ndims(x))))
+_rev(x) = materialize_array(permutedims(x, ntuple(i -> ndims(x) - i + 1, ndims(x))))
 
 """
     execute(::AnyTracedRArray, l::Launch) -> Tuple
@@ -85,14 +90,14 @@ function KD.execute(::AnyTracedRArray, l::KD.Launch)
             push!(eltypes, eltype(a))
         elseif a isa KD.InOutArray
             # An array the kernel updates: the operand, and a result aliased to it (the updated array).
-            x = _rev(_mat(a.array))
+            x = _rev(materialize_array(a.array))
             push!(layout, (:inout, (length(operands), length(shapes))))
             push!(operands, x)
             push!(shapes, size(x))
-            push!(eltypes, Reactant.unwrapped_eltype(a.array))   # not `eltype`: that is a TracedRNumber
+            push!(eltypes, KD.realtype(eltype(a.array)))   # not `eltype`: that is a TracedRNumber
         elseif a isa AbstractArray
             push!(layout, (:in, length(operands)))
-            push!(operands, _rev(_mat(a)))
+            push!(operands, _rev(materialize_array(a)))
         elseif !(a isa Val)
             push!(layout, (:bytes, _le_bytes(a)))
         end
@@ -110,7 +115,7 @@ end
 
 function __init__()
     KD._TRACING[] = () -> Reactant.within_compile()
-    KD._UNTRACED[] = f -> Reactant.call_with_native(f)
+    KD._UNTRACED[] = f -> native(f)
     return nothing
 end
 
