@@ -4,6 +4,12 @@
 
 ### Changed
 
+- **Breaking: fewer exports.** `run_binary`, `prepare_launch`, `time_binary`, `backend_of`, `selected_kernel` and
+  `register_kernel!` are public but no longer exported (use `KernelDispatch.run_binary` or
+  `using KernelDispatch: run_binary`), and `@default_kernel` is now exported.
+- **Breaking, Metal, traced:** a zero-filled output is requested with `"bytes_to_zero": n` instead of `"zero_init": true`.
+  The jax-mps plugin has to know the new key: one that does not ignores it silently, and accumulating kernels give wrong
+  results once a buffer is reused.
 - **Julia 1.10 (the LTS) is supported** (`julia = "1.10"`). `public` is only declared on 1.11 and newer, and
   `ScopedValues` now comes from the `ScopedValues` package (what Reactant uses; on 1.11 and newer it is Base's). The
   CPU group runs on 1.10 and 1.12 in CI. Julia 1.10's Pkg ignores `[sources]`, so the test environment there needs
@@ -15,40 +21,29 @@
   and `TracedUtils.materialize_traced_array` give way to `EnzymeCore.within_autodiff`, `AbstractConcreteArray`,
   `realtype(eltype(x))` and `ReactantCore.materialize_traced_array`. What remains undocumented is in
   `ext/KernelDispatchReactantExt/compat.jl`. Behaviour change: a custom-call result must have at least one dimension.
-- **Breaking: fewer exports.** `run_binary`, `prepare_launch`, `time_binary`, `backend_of`, `selected_kernel` and
-  `register_kernel!` are public but no longer exported (use `KernelDispatch.run_binary` or
-  `using KernelDispatch: run_binary`), and `@default_kernel` is now exported.
-- **Breaking: gradients through kernels under Reactant are `KernelDispatch.Experimental`.** `KernelDispatch.@compile`,
-  `compile_autodiff`, `code_autodiff`, `compile_traced` and `traced_vjp_call` moved to `KernelDispatch.Experimental` (the
-  names are unchanged; there is no alias), which is outside the package's versioning promise: the two-stage compile
-  depends on how Reactant orders its passes. Its implementation moved from `src/` into the Reactant extension
-  (`ext/KernelDispatchReactantExt/autodiff/`); the core keeps the macro, the entry-point stubs and the one hook the op call
-  uses (`traced_autodiff_call`).
 - **Triton metadata is read with JSON.jl** (a new dependency, `JSON = "0.21, 1"`) instead of a hand-written parser.
 - **A missing `host`, `forward` or `backward` says how to extend it.** A plain `host(...) = ...` in the user's module
   defines a different function, so the op reported "no host implementation" although one was written; the errors now
   name `import KernelDispatch: host` (or `KernelDispatch.host(...)`).
-- **`src/` is organised in folders** (`kernel/`, `backend/`, `launch/`, `autodiff/`, `binaries/`), and the large files
-  are split by concern: `kernel.jl` (`types`, `interface`, `registry`, `selection`, `manifest`), `call.jl` (`arrays`,
-  `call`, `prepare`, `timing`, `recording`), `traced_vjp.jl` (with `compile`, `arguments`, `redirects`) and
-  `backend/interface.jl` (with `tracing`, `runtime`). No API change.
-
-### Removed
-
-- The unused reverse-rule seam of the custom call (`_attach_reverse_rule!` and the `reverse`, `active_operands` and
-  `label` keywords of `_embed_custom_call`, `_metal_kernel_lib` and the CUDA `custom_call`). Gradients through kernels go through
-  `KernelDispatch.@compile`.
+- The error for a kernel op differentiated under Reactant's own `@compile`/`@jit` now points to
+  `KernelDispatch.Experimental.@compile`.
+- **`src/` is organised in folders** (`kernel/`, `backend/`, `launch/`, `binaries/`), and the large files are split by
+  concern: `kernel.jl` (`types`, `interface`, `registry`, `selection`, `manifest`), `call.jl` (`arrays`, `call`,
+  `prepare`, `timing`, `recording`) and `backend.jl` (`interface`, `tracing`, `runtime`). No API change.
 
 ### Added
 
-- **Traced gradients through kernels: `KernelDispatch.@compile f(args...)`.** It is `Reactant.@compile` (same syntax and
-  options, keyword arguments and broadcast calls included), but a program whose differentiated code (`Enzyme.gradient`, `Enzyme.autodiff`) calls kernel ops compiles
-  too, each kernel call differentiated by its op's own `backward` with the kernel selected when compiling. A program
-  without such calls is compiled by Reactant itself, traced once. Not exported, so it does not clash with
-  `Reactant.@compile`. `KernelDispatch.compile_autodiff(f, args...; kwargs...)` is the explicit form, and
-  `KernelDispatch.code_autodiff(f, args...)` returns the rewritten MLIR.
+- **Experimental: traced gradients through kernels, `KernelDispatch.Experimental.@compile f(args...)`.** It is
+  `Reactant.@compile` (same syntax and options, keyword arguments and broadcast calls included), but a program whose
+  differentiated code (`Enzyme.gradient`, `Enzyme.autodiff`) calls kernel ops compiles too, each kernel call
+  differentiated by its op's own `backward` with the kernel selected when compiling. A program without such calls is
+  compiled by Reactant itself, traced once. Not exported, so it does not clash with `Reactant.@compile`.
+  `Experimental.compile_autodiff(f, args...; kwargs...)` is the explicit form, `Experimental.code_autodiff(f, args...)`
+  returns the rewritten MLIR, and `Experimental.compile_traced` and `Experimental.traced_vjp_call` are the pieces they
+  are built from. `KernelDispatch.Experimental` is outside the package's versioning promise: the two-stage compile
+  depends on how Reactant orders its passes.
   - How it works: while tracing, each kernel call inside autodiff becomes a call to a differentiable stand-in function
-    (`KernelDispatch.traced_vjp_call(fwd, bwd, args, label)`, the one seam: any forward/backward pair works). Reactant's
+    (`Experimental.traced_vjp_call(fwd, bwd, args, label)`, the one seam: any forward/backward pair works). Reactant's
     passes and Enzyme run, then the stand-ins' calls are pointed at the op's `forward` and their derivatives' calls at
     its `backward`, after checking every signature (a mismatch is a compile error, never a wrong gradient). The result
     is compiled as a second program with Reactant's full pipeline.
@@ -62,28 +57,29 @@
     Reactant's compile options. Refused with an error: forward mode, complex op arguments, device arrays the function
     captures instead of taking as arguments, an update that changes an array's size or stores a new one, a `backward`
     whose gradients do not fit the arguments.
-  - The packing, the session state and the redirect decision are backend-neutral (`src/traced_vjp.jl`, tested on the
-    host). The MLIR work is in the Reactant extension. Every Reactant name it uses that Reactant does not document
-    sits in one file (`ext/KernelDispatchReactantExt/compat.jl`), and what is assumed about Reactant's conventions
-    is checked at run time rather than assumed.
+  - The core keeps the macro, the entry-point stubs (`src/experimental.jl`) and the one hook the op call uses
+    (`traced_autodiff_call`); the implementation is in the Reactant extension (`ext/KernelDispatchReactantExt/autodiff/`).
+    The packing, the session state and the redirect decision do not call into Reactant on plain values, so they are
+    tested on the host. Every Reactant name the extension uses that Reactant does not document sits in one file
+    (`ext/KernelDispatchReactantExt/compat.jl`), and what is assumed about Reactant's conventions is checked at run time
+    rather than assumed.
   - Tests: `test/cpu/traced_vjp.test.jl` (section `traced_vjp`); `test/ext/reactant/traced_vjp.test.jl` (section
     `traced_vjp_cpu`, on Reactant's CPU client, so in CI), with backwards that are deliberately not the forward's
     derivative, so a gradient shows whose rule ran; `test/gpu/traced_autodiff.test.jl` (section `traced_autodiff`) on
     the device with real kernels. CI runs them on a spread of Reactant releases on every push (the compat lower bound, the releases where an internal changed, and the newest) and on every release since the lower bound weekly; a Reactant newer than the last release that passed (`TESTED_MAX` in `compat.jl`) gets a notice at its first two-stage compile, and again with the likely cause if that compile fails.
   - Tested on Metal (jax-mps 0.11.2 with a plugin that takes `bytes_to_zero`, M1 Pro): the full suite passes with Reactant 0.2.295, and the host sections
     with Reactant 0.2.279 (the compat lower bound), 0.2.295 and 0.2.309. Also checked outside the suite with
-    Reactant 0.2.309, through `KernelDispatch.@compile`, on LuxTriangleAttention's SDPA kernels inside a LuxAlphaFold2
-    model (two `MSARowAttentionPairBias` layers and an `MSAColumnAttention`): all 31 parameter gradients matched the
-    `use_kernel=false` model to about 2e-6, on each of three successive runs. Not run on CUDA yet.
+    Reactant 0.2.309, through `KernelDispatch.Experimental.@compile`, on LuxTriangleAttention's SDPA kernels inside a
+    LuxAlphaFold2 model (two `MSARowAttentionPairBias` layers and an `MSAColumnAttention`): all 31 parameter gradients
+    matched the `use_kernel=false` model to about 2e-6, on each of three successive runs. Not run on CUDA yet.
 - `KernelDispatch.traced_autodiff_call(op, a, args)`: what an op call traced inside autodiff does. It throws, as
-  before, unless `@compile` / `compile_autodiff` is tracing.
+  before, unless `Experimental.@compile` / `Experimental.compile_autodiff` is tracing.
 
-### Changed
+### Removed
 
-- The error for a kernel op differentiated under Reactant's own `@compile`/`@jit` now points to `KernelDispatch.@compile`.
-- **Metal, traced:** a zero-filled output is requested with `"bytes_to_zero": n` instead of `"zero_init": true`. The
-  jax-mps plugin has to know the new key: one that does not ignores it silently, and accumulating kernels give wrong
-  results once a buffer is reused.
+- The unused reverse-rule seam of the custom call (`_attach_reverse_rule!` and the `reverse`, `active_operands` and
+  `label` keywords of `_embed_custom_call`, `_metal_kernel_lib` and the CUDA `custom_call`). Gradients through kernels go through
+  `KernelDispatch.Experimental.@compile`.
 
 ## 0.2.2 - 2026-11-05
 
