@@ -2,6 +2,9 @@ name: CPU tests
 
 # The `cpu` group of test/runtests.jl: needs no GPU (the Triton tests run from the fixtures artifact, downloaded on first use, the Reactant
 # tests on its CPU client). The `gpu` and `ext` groups need an NVIDIA or Apple GPU and are run by hand.
+#
+# The `reactant` job below runs the two-stage autodiff and the custom-call seam (the parts of the Reactant extension
+# that use Reactant internals, `ext/KernelDispatchReactantExt/compat.jl`) against many Reactant releases, one job each.
 
 on:
   push:
@@ -9,6 +12,13 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      sweep:
+        description: 'Test every Reactant release the compat bound allows, not just the spread'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 4 * * 1'    # Mondays: every Reactant release since the lower bound, picking up new ones
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -23,7 +33,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]       # macOS arm64 runners are often capacity-limited; the CPU group needs no Apple GPU
-        julia: ['1.12']
+        julia: ['1.10', '1']      # 1.10 is the LTS, the lowest Julia the package supports; '1' is the newest 1.x release
     steps:
       - uses: actions/checkout@v4
       - uses: julia-actions/setup-julia@v2
@@ -31,35 +41,57 @@ jobs:
           version: ${{ matrix.julia }}
       - uses: julia-actions/cache@v2
       - name: Install test dependencies
-        run: julia --project=test -e 'using Pkg; Pkg.instantiate()'
+        run: julia .github/scripts/install_test_env.jl
       - name: Run the CPU tests
         run: julia --project=test test/runtests.jl cpu
         env:
           JULIA_TEST_VERBOSE: 'true'
 
-  # The two-stage compile behind `KernelDispatch.@compile` / `compile_autodiff` uses Reactant internals
-  # (ext/KernelDispatchReactantExt/autodiff/compat.jl). The job above tests the newest Reactant; this one the oldest
-  # the compat bound allows, so a bound that is too low fails here instead of in a user's environment.
-  reactant-lower-bound:
-    name: Traced gradients, Reactant at its compat lower bound
+  # Which Reactant releases to test, and on which Julia: a spread on every push and pull request, every release the
+  # compat bound allows on the weekly schedule (or when asked for by hand), each on the newest Julia, plus the lowest
+  # Reactant on the lowest Julia. Read from the registry, so new releases need no edit here.
+  plan:
+    name: Reactant sweep jobs
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    outputs:
+      jobs: ${{ steps.matrix.outputs.jobs }}
     steps:
       - uses: actions/checkout@v4
       - uses: julia-actions/setup-julia@v2
         with:
-          version: '1.12'
+          version: '1'
+      - id: matrix
+        run: julia .github/scripts/reactant_matrix.jl "${{ (github.event_name == 'schedule' || inputs.sweep) && 'all' || 'spread' }}"
+
+  # The two-stage compile behind `KernelDispatch.@compile` / `compile_autodiff` and the custom-call embedding use
+  # Reactant internals (ext/KernelDispatchReactantExt/compat.jl). The `cpu` job tests the newest Reactant the test
+  # environment resolves; this one pins each version in turn, so a release that changes one of them, or a compat bound
+  # that is too low, fails here, with the version in the job name, instead of in a user's environment. `TESTED_MAX` in
+  # compat.jl is raised only after the weekly sweep has passed on the newer release.
+  reactant:
+    name: Reactant ${{ matrix.reactant }}, Julia ${{ matrix.julia }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: ${{ matrix.julia }}
       - uses: julia-actions/cache@v2
-      - name: Install test dependencies with the lowest Reactant allowed
-        run: |
-          julia --project=test -e '
-            using Pkg, TOML
-            lo = VersionNumber(TOML.parsefile("Project.toml")["compat"]["Reactant"])
-            Pkg.add(Pkg.PackageSpec(name="Reactant", version=lo))
-            Pkg.pin("Reactant")
-            Pkg.instantiate()
-            Pkg.status("Reactant")'
+      - name: Install test dependencies with Reactant ${{ matrix.reactant }}
+        run: julia .github/scripts/install_test_env.jl "${{ matrix.reactant }}"
       - name: Run the traced-gradient and custom-call tests
-        run: julia --project=test test/runtests.jl traced_vjp traced_vjp_cpu custom_call
+        id: tests
+        run: julia --project=test test/runtests.jl traced_vjp traced_vjp_cpu custom_call cuda_launch
         env:
           JULIA_TEST_VERBOSE: 'true'
+      - name: Record the result
+        if: always()
+        run: |
+          [ -s "$GITHUB_STEP_SUMMARY" ] || printf '| Reactant | Julia | result |\n|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
+          printf '| %s | %s | %s |\n' "${{ matrix.reactant }}" "${{ matrix.julia }}" "${{ steps.tests.outcome }}" >> "$GITHUB_STEP_SUMMARY"
