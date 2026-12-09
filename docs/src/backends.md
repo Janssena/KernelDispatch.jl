@@ -120,8 +120,9 @@ What follows from the handler:
   zeros) and the updated array is returned. XLA copies the operand first if it is used afterwards, so the traced program
   stays functional. Not available on Metal under a trace.
 - **Autodiff:** Enzyme cannot differentiate a traced custom call yet, so Reactant's own `@compile` refuses a gradient
-  through a kernel op. [`KernelDispatch.@compile`](@ref KernelDispatch.@compile) compiles such a program, running the op's
-  [`backward`](@ref) (see [tutorial 3](tutorials/3-forward-backward-enzyme.md#Under-Reactant)); not yet run on CUDA.
+  through a kernel op. [`KernelDispatch.Experimental.@compile`](@ref) compiles such a program, running the op's
+  [`backward`](@ref) (see [tutorial 3](tutorials/3-forward-backward-enzyme.md#Under-Reactant)); experimental, and not yet
+  run on CUDA.
 - **Layouts are declared.** Every operand and result of the call is declared dense with the last dimension fastest
   (`operand_layouts` / `result_layouts`; Reactant reverses a Julia array's dimensions, so this is Julia's column-major
   order, the one kernels read). Without the declaration XLA's GPU compiler may hand the kernel an operand it computed
@@ -246,7 +247,7 @@ benefits from it can say so in its documentation.
 | Float16 and BFloat16, Metal: prebuilt `.metallib` (half and bfloat), KA kernels, `SDPAOps` (FlashAttn and KA), mixed outputs, eager and traced, gradients through Enzyme | tested on Apple silicon |
 | Float16 and BFloat16, CUDA: hand-written PTX and cubin, flat KA binaries, mixed outputs, `SDPAOps`, gradients through Enzyme, eager and traced (BFloat16 needs sm_80 for the native conversions) | tested on an NVIDIA A40 (`test/ext/cuda/half_smoke.jl`) |
 | Argument-type check (signature recorded by `ka_compile`, declared for prebuilt binaries): refused eagerly and from a trace | tested on Metal and on an NVIDIA A40 |
-| Traced gradients through kernel ops (`KernelDispatch.@compile`) | tested on Metal (Apple silicon) and Reactant's CPU client; not run on CUDA |
+| Traced gradients through kernel ops (`KernelDispatch.Experimental.@compile`) | tested on Metal (Apple silicon) and Reactant's CPU client; not run on CUDA |
 | ROCm | not implemented |
 
 The tests are organised so one test base covers every backend. `test/gpu/` is generic: it runs on whichever backend
@@ -266,6 +267,10 @@ stages 1-12; `HALF_SMOKE_ONLY=10,10c` runs some), each printing PASS or FAIL.
 
 - `ka_compile` on CUDA, and registering variants, need the GPU to be present (see [Building without a GPU](@ref)).
 - A single global device backend per session: [`current_target`](@ref) is `""` when more than one is loaded.
+- A traced kernel is chosen for Reactant's default XLA client. Reactant picks the client that runs the program only after
+  tracing, from the arguments' device (or `client=`), and exposes none during it. If the arrays live on another client,
+  or `Reactant.@compile client=...` names one, the binary is for the wrong platform and the compile fails. Make that client the
+  default first: `Reactant.set_default_backend(Reactant.XLA.client("cpu"))`.
 - Eager launches wait for the device unless [`ASYNC_LAUNCHES`](@ref) is set.
 - Float32, Float16 and BFloat16 are supported. A prebuilt `bfloat` kernel on Metal needs Metal 3.1 (macOS 14); BFloat16 on CUDA
   needs sm_80 for the native conversions. Triton kernels in half precision have been tested with Triton 3.2.0 only. Float64 is out of scope.

@@ -3,11 +3,7 @@ module KernelDispatchEnzymeExt
 # One reverse rule for every op: on `forward(op, kernel, args...)`, the call `op(args...)` makes on a
 # device and the one a caller may make directly. Enzyme therefore never enters a `forward` overload
 # (whose plain Julia it could not differentiate on Metal) or a binary; the reverse is the op's own
-# `backward`.
-#
-# Enzyme + Metal is not a training stack: the rule fires over `MtlArray`s and its gradients are
-# exact, but Enzyme cannot differentiate ordinary Metal.jl code around it. Its payoff is CUDA; on
-# Apple hardware, train through Reactant.
+# `backward`. (What Enzyme can and cannot differentiate around it on Metal: tutorial 3.)
 
 using KernelDispatch
 using Enzyme

@@ -15,6 +15,7 @@
 # `JULIA_DEBUG=KernelDispatchCUDAExt` additionally logs the entry point, image size and launch geometry.
 
 using Test, Random, InteractiveUtils, KernelDispatch, KernelAbstractions, CUDA, SDPAOps, Enzyme
+using KernelDispatch: prepare_launch, run_binary, time_binary
 const GPU_PKG = CUDA
 include(joinpath(@__DIR__, "..", "..", "fixtures.jl"))
 include(joinpath(@__DIR__, "..", "..", "sdpa_helpers.jl"))

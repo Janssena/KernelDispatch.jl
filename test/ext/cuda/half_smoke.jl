@@ -19,6 +19,7 @@
 # What to report back: the output from "summary" down, and for any FAIL the lines above it.
 
 using Test, Random, InteractiveUtils, KernelDispatch, KernelAbstractions, CUDA, SDPAOps, Enzyme, BFloat16s
+using KernelDispatch: run_binary, register_kernel!
 const GPU_PKG = CUDA
 include(joinpath(@__DIR__, "..", "..", "fixtures.jl"))
 include(joinpath(@__DIR__, "..", "..", "sdpa_helpers.jl"))

@@ -14,6 +14,7 @@
 # SDPAOps' cache is redirected too, so no test writes into the user's cache.
 
 using KernelDispatch, KernelAbstractions
+using KernelDispatch: register_kernel!
 import KernelDispatch: opname, kernelname, host, forward, backward, variant_key, extras, OutArray
 
 # --- Residual ---------------------------------------------------------------------------------------

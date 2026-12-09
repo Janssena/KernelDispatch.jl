@@ -349,6 +349,7 @@ null pointers, eagerly and traced). `tile` defaults to `1`: `extent` is the grid
 The arguments are the compiled signature, in order: `x_ptr`, `y_ptr`, `a`, `n` (`BLOCK` is a constexpr and is dropped):
 
 ```julia
+using KernelDispatch: run_binary             # public, not exported
 y, = run_binary(bin, x, OutArray(Float32, 100), 2.0f0, Int32(100); extent=cld(100, 64))    # eager, on CuArrays
 ```
 

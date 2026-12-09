@@ -14,7 +14,6 @@ using Test, KernelDispatch, Reactant, BFloat16s
 
 const RX = Base.get_extension(KernelDispatch, :KernelDispatchReactantExt)
 
-isdefined(@__MODULE__, :reverse_symbol) || include(joinpath(@__DIR__, "..", "..", "ir_utils.jl"))   # reverse_symbol, reverse_signature
 isdefined(@__MODULE__, :ALL_ELTYPES) || include(joinpath(@__DIR__, "..", "..", "precision.jl"))
 
 emit(f, args...) = repr(Reactant.@code_hlo optimize = false donated_args = :none f(args...))
@@ -30,58 +29,50 @@ else
     Reactant.set_default_backend(seam_client)
     try
         @testset "the custom-call seam on $GPU's client" begin
-            @testset "a reverse rule is attached to the call site" begin
-                vjp(x, o, dout) = (Reactant.Ops.multiply(dout, Reactant.Ops.fill(3.0f0, (4,))),)
-
-                fwd(x) = only(embed((x,), [(4,)]; result_eltypes=(Float32,), reverse=vjp, active_operands=(0,)))
-                ir = emit(fwd, Reactant.to_rarray(rand(Float32, 4)))
-
-                @test occursin("stablehlo.custom_call @$SEAM_TARGET", ir)
-                @test occursin("enzyme.reverse = @", ir)
-                @test occursin("enzyme.active_operands = array<i64: 0>", ir)
-                # One primal operand, one primal result, one result cotangent -> one cotangent back.
-                @test reverse_signature(ir) == (3, 1)
-                # The rule is only ever referenced from an attribute; it has to survive anyway.
-                @test occursin(string("@\"", reverse_symbol(ir), "\"("), ir)
-            end
-
-            @testset "multi-result call: a boolean operand is excluded" begin
+            @testset "a multi-result call is one call" begin
                 B, H, Nj, Nq, hd = 1, 1, 2, 2, 2
                 S4, S3 = (B, H, Nj, Nq, hd), (B, H, Nj, Nq)
-
-                # (q, k, v, bias, mask, o, lse, dout, dlse) -> (dq, dk, dv, dbias). `dlse` is accepted and ignored, exactly as
-                # the real rule ignores the residual's cotangent.
-                function vjp(q, k, v, b, m, o, lse, dout, dlse)
-                    return (Reactant.Ops.multiply(dout, dout), Reactant.Ops.add(dout, o), Reactant.Ops.add(dout, dout),
-                        Reactant.Ops.multiply(lse, lse))
-                end
-
                 function fwd(q, k, v, b)
                     mask = Reactant.Ops.fill(false, S3)
-                    o, lse = embed((q, k, v, b, mask), [S4, S3]; result_eltypes=(Float32, Float32), reverse=vjp,
-                        active_operands=(0, 1, 2, 3))
+                    o, lse = embed((q, k, v, b, mask), [S4, S3]; result_eltypes=(Float32, Float32))
                     return o
                 end
-
                 ir = emit(fwd, (Reactant.to_rarray(rand(Float32, s...)) for s in (S4, S4, S4, S3))...)
-
-                # The mask is operand 4 and is left out: booleans carry no cotangent.
-                @test occursin("enzyme.active_operands = array<i64: 0, 1, 2, 3>", ir)
-                # 5 primal operands + 2 primal results + 2 result cotangents -> 4 cotangents.
-                @test reverse_signature(ir) == (9, 4)
-                # Both results really are results of one call, not two separate calls.
+                # Both results really are results of one call, not two separate calls, and the mask crosses as an `i1` tensor.
                 @test occursin(Regex("custom_call @" * replace(SEAM_TARGET, "." => "\\.") * "\\([^)]*\\).*-> \\(tensor"), ir)
-
-                # Kept for the enzymexlamlir-opt half of the loop: run this module through the rule itself.
-                out = get(ENV, "KERNELDISPATCH_DUMP_MLIR", "")
-                isempty(out) || (write(out, ir); @info "wrote module" out)
+                @test occursin("tensor<1x1x2x2xi1>", ir)
             end
 
-            @testset "no rule attached when none is asked for" begin
-                fwd(x) = only(embed((x,), [(4,)]; result_eltypes=(Float32,)))
-                ir = emit(fwd, Reactant.to_rarray(rand(Float32, 4)))
+            @testset "operand and result layouts are declared, and no reverse rule is attached" begin
+                ir = emit(x -> only(embed((x,), [(4, 3)]; result_eltypes=(Float32,))), Reactant.to_rarray(rand(Float32, 4, 3)))
+                @test occursin("operand_layouts = [dense<[1, 0]> : tensor<2xindex>]", ir)
+                @test occursin("result_layouts = [dense<[1, 0]> : tensor<2xindex>]", ir)
                 @test !occursin("enzyme.reverse", ir)
-                @test !occursin("enzyme.active_operands", ir)
+            end
+
+            @testset "the pieces of the module text" begin
+                # Bytes outside printable ASCII, `"` and `\` are hex-escaped.
+                @test RX._mlir_string("a\" b") == "\"a\\22 b\""
+                @test RX._mlir_string("{\"a\":1}") == "\"{\\22a\\22:1}\""
+                @test RX._config_text(Dict("opaque" => "ab\x01\xff\"\\")) == "{opaque = \"ab\\01\\FF\\22\\5C\"}"
+                @test_throws ArgumentError RX._config_text(Dict("n" => 1))
+                @test RX._layout_text(0) == "dense<> : tensor<0xindex>"
+                @test RX._layout_text(3) == "dense<[2, 1, 0]> : tensor<3xindex>"
+                @test RX._aliases_text([(0, 1)], 1) ==
+                    "output_operand_aliases = [#stablehlo.output_operand_alias<output_tuple_indices = [], operand_index = 1, operand_tuple_indices = []>]"
+                @test occursin("output_tuple_indices = [1]", RX._aliases_text([(1, 0)], 2))
+                @test RX._aliases_text([], 1) == ""
+            end
+
+            @testset "the emitted call: target, config, convention" begin
+                x = Reactant.to_rarray(rand(Float32, 4))
+                ir(; kw...) = emit(x -> only(RX._embed_custom_call("a\" b", (x,), [(4,)]; result_eltypes=(Float32,), kw...)), x)
+                @test occursin("custom_call @\"a\\22 b\"(", ir(; backend_config="{\"a\":1}"))
+                @test occursin("backend_config = \"{\\22a\\22:1}\"", ir(; backend_config="{\"a\":1}"))
+                typed = ir(; backend_config=Dict("opaque" => "ab\x01\xff"), api_version=4)
+                @test occursin("api_version = 4", typed) && occursin("backend_config = {opaque = ", typed)
+                # A rank-0 result would come back from `hlo_call` as a number.
+                @test_throws ArgumentError embed((x,), [()]; result_eltypes=(Float32,))
             end
 
             @testset "output_operand_aliases" begin
@@ -107,6 +98,12 @@ else
                 x = Reactant.to_rarray(rand(Float32, 4))                       # the operand is f32, so a `T` tensor is the result
                 ir = emit(x -> only(embed((x,), [(4,)]; result_eltypes=(T,))), x)
                 @test occursin("-> tensor<4x$mlir>", ir)
+            end
+
+            @testset "any dtype Reactant can print is accepted" begin
+                x = Reactant.to_rarray(rand(Float32, 4))
+                @test occursin("-> tensor<4xcomplex<f32>>", emit(x -> only(embed((x,), [(4,)]; result_eltypes=(ComplexF32,))), x))
+                @test occursin("-> tensor<4xui8>", emit(x -> only(embed((x,), [(4,)]; result_eltypes=(UInt8,))), x))
             end
 
             @testset "scalars cross as little-endian bytes" begin

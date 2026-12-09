@@ -2,7 +2,7 @@
   <a href="https://github.com/Janssena/KernelDispatch.jl/actions/workflows/test.yml"><img src="https://github.com/Janssena/KernelDispatch.jl/actions/workflows/test.yml/badge.svg?branch=main" alt="CPU tests"></a>
   <a href="https://janssena.github.io/KernelDispatch.jl/stable/"><img src="https://img.shields.io/badge/docs-stable-blue.svg" alt="Documentation (stable)"></a>
   <a href="https://janssena.github.io/KernelDispatch.jl/dev/"><img src="https://img.shields.io/badge/docs-dev-blue.svg" alt="Documentation (dev)"></a>
-  <a href="https://julialang.org"><img src="https://img.shields.io/badge/Julia-1.12%20(%E2%89%A5%201.11)-9558B2?logo=julia&logoColor=white" alt="Julia 1.12, requires 1.11 or newer"></a>
+  <a href="https://julialang.org"><img src="https://img.shields.io/badge/Julia-1.12%20(%E2%89%A5%201.10)-9558B2?logo=julia&logoColor=white" alt="Julia 1.12, requires 1.10 or newer"></a>
 </p>
 
 # KernelDispatch.jl
@@ -39,7 +39,7 @@ host(::SDPA, q, k, v) = v * softmax((k' * q) ./ sqrt(Float32(size(q, 1))))
 
 # A kernel for it, and its default
 struct FlashAttn <: AbstractKernel end
-KernelDispatch.@default_kernel SDPA FlashAttn()
+@default_kernel SDPA FlashAttn()
 
 # Register the compiled binary under the name `:fwd`
 add_variant!(SDPA(), FlashAttn(); fwd = KernelBinary("flash.metallib"; threadgroup=64))
@@ -77,57 +77,6 @@ On CUDA only the binary changes: `KernelBinary("flash.cubin"; entry="sdpa_fwd", 
 | [Backends](https://janssena.github.io/KernelDispatch.jl/dev/backends/) | what runs where, how a launch goes, what is verified and the limits |
 | [API reference](https://janssena.github.io/KernelDispatch.jl/dev/api/) | |
 
-## Concepts
-
-| | what | you write |
-|:--|:--|:--|
-| **op** | an operation: `SDPA <: AbstractKernelOp` | `host`, `@default_kernel` |
-| **kernel** | one implementation: `FlashAttn <: AbstractKernel` | `forward`, optionally `backward`, `variant_key`, `extras`, `build!` |
-| **variant** | one (tuned) build of a kernel for a class of inputs | `add_variant!` |
-| **`KernelBinary`** | one compiled launch: file, entry point, `threadgroup`, `tile`, `abi`, `target`, `signature`, ... | made by `ka_compile`, `triton_binary` or by hand |
-
-Ops and kernels are fieldless singletons and the selected kernel is a method, so an op call is type-stable.
-
-## KernelAbstractions kernels
-
-A KernelAbstractions kernel is one more source of binaries. It joins the op as another kernel with its own
-`forward`; `ka_compile` turns it into a binary for whichever backend is loaded.
-
-```julia
-using KernelAbstractions
-
-@kernel unsafe_indices = true function sdpa_ka!(q, k, v, o, n::Int32, m::Int32,
-        d::Int32, dv::Int32, scale::Float32, ::Val{TG}) where {TG}
-    # ... one query per thread, read and written with unsafe_load / unsafe_store!
-end
-
-struct SDPAKA <: AbstractKernel end
-KernelDispatch.extras(::SDPA, ::SDPAKA, b::KernelBinary) = (Val(b.threadgroup),)
-
-argtypes = (Vector{Float32}, Vector{Float32}, Vector{Float32}, Vector{Float32},
-            Int32, Int32, Int32, Int32, Float32, Val{64})
-fwd = ka_compile(KernelDispatch.device_backend(), sdpa_ka!, argtypes; tg=64, name="sdpa_ka_v1")
-add_variant!(SDPA(), SDPAKA(); fwd)
-use_kernel!(SDPA(), SDPAKA())
-```
-
-`SDPAKA` needs a `forward` like `FlashAttn`'s (same argument list). See the
-[tutorial](https://janssena.github.io/KernelDispatch.jl/dev/tutorials/2-registering-kernels/#B.-From-a-KernelAbstractions-kernel)
-for the complete kernel, and for what differs between Metal and CUDA.
-
-## Triton kernels
-
-Compile ahead with Triton (Python), keep the `.cubin`, `.ptx` and `.json` it writes, and register them:
-
-```julia
-bin = triton_binary("scale_kernel.json")
-add_variant!(op, kernel, (:Float32,); fwd=bin)
-```
-
-Pass exactly the arguments the compiled kernel declares. A Triton binary is only valid for launches whose
-integer arguments fall in the same classes (equal to 1, divisible by 16) as when it was compiled. Details in
-the [tutorial](https://janssena.github.io/KernelDispatch.jl/dev/tutorials/4-triton-kernels/).
-
 ## Backends
 
 - **Metal** runs `.metallib` binaries and KernelAbstractions kernels.
@@ -138,36 +87,6 @@ the [tutorial](https://janssena.github.io/KernelDispatch.jl/dev/tutorials/4-trit
 A prebuilt binary is backend-specific, so an op that ships one also offers a KernelAbstractions kernel to run
 anywhere. ROCm is not implemented. The [Backends](https://janssena.github.io/KernelDispatch.jl/dev/backends/)
 page has the verification matrix and the limits.
-
-## Precisions
-
-`Float32`, `Float16` and `BFloat16` are supported on Metal and CUDA, eagerly and from a Reactant trace,
-including launches that mix them. State the element type where you allocate an output
-(`OutArray(Float16, n)`), and register one binary per precision through the variant key. `Float64` is not a goal.
-Triton kernels in half precision are tested with Triton 3.2.0 only. See
-[`docs/half-precision.md`](docs/half-precision.md) for what is covered and the decisions behind it.
-
-## Argument types are checked
-
-A binary takes raw pointers, so one compiled for `float*` and handed a `Float16` array would run and potentially 
-result in silently incorrect operations. `ka_compile` records the signature of what it builds, and a launch with 
-other types is refused, with the argument named. For a prebuilt binary, declare it:
-
-```julia
-KernelBinary("scale.metallib"; signature=(Vector{Float32}, Float32, Int32))
-```
-
-The signature has one type per argument `call_binary` binds, in that order (outputs included, `Val`s left out): `Vector{T}`
-for any array or `OutArray(T, ...)`, and the exact type for a scalar (`Int32`, not `Int`). Without a signature the first
-launch warns once and prints the one that fits. `signature=false` declares the binary unchecked, and `check_types=false`
-skips the check for one launch. The [Signatures](https://janssena.github.io/KernelDispatch.jl/dev/signatures/) page has
-the details.
-
-## Automatic differentiation
-
-- **Eager Enzyme:** one rule on `forward(op, kernel, args...)` covers every op and runs your `backward`.
-- **Under Reactant:** compile with `KernelDispatch.@compile` instead of `Reactant.@compile`, and each kernel op in the differentiated code runs your `backward`. Reverse mode only. Under Reactant's own `@compile` and `@jit`, a gradient traced *through* a kernel throws, because Enzyme-JAX cannot differentiate a custom
-  call yet (EnzymeAD/Enzyme#2516).
 
 ## Tests
 

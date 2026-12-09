@@ -1,6 +1,6 @@
 # Triton-compiled kernels as binaries, without a GPU and without Python. Two halves:
 #
-#   - what needs no Triton at all: the JSON reader (generic JSON, no claim about Triton's schema), the `shared_mem`
+#   - what needs no Triton at all: the metadata errors, the `shared_mem`
 #     field, and the `:triton` ABI's prelude and grid;
 #   - what is checked against kernels REAL Triton compiled (test/fixtures/triton/<version>/<precision>/, Triton 3.2.0 and 3.8.0 on an NVIDIA A40, made by
 #     test/fixtures/make_triton_fixture.py and committed): `triton_binary` on the real metadata, the compiled signature
@@ -9,7 +9,7 @@
 #
 # The launches themselves are test/ext/cuda/triton.test.jl (eager and traced, against Triton's own output).
 
-using Test, KernelDispatch, TOML, BFloat16s
+using Test, KernelDispatch, JSON, TOML, BFloat16s
 isdefined(@__MODULE__, :TRITON_SETS) || include(joinpath(@__DIR__, "..", "triton_fixtures.jl"))
 isdefined(@__MODULE__, :TRIFAST_FIXTURES) || include(joinpath(@__DIR__, "..", "trifast_fixtures.jl"))
 
@@ -22,18 +22,14 @@ err(f) = try f(); nothing catch e; e end
 
 # --- no Triton needed --------------------------------------------------------------------------------------------
 
-@testset "JSON reader" begin
-    doc = """{"name": "k", "n": 4, "x": -1.5e-3, "yes": true, "no": false, "none": null,
-             "list": [1, [2, 3], {"a": []}], "nested": {"arch": 86}, "esc": "a\\"b\\n\\u0041\\\\"}"""
-    j = KD._json_parse(doc)
-    @test j["name"] == "k" && j["n"] == 4 && j["x"] ≈ -1.5e-3
-    @test j["yes"] === true && j["no"] === false && j["none"] === nothing
-    @test j["list"] == [1, [2, 3], Dict("a" => []) ] && j["nested"]["arch"] == 86
-    @test j["esc"] == "a\"b\nA\\"
-    @test KD._json_parse("[]") == [] && KD._json_parse(" {} ") == Dict{String,Any}() && KD._json_parse("-3") == -3
-    for bad in ("", "{", "{\"a\":}", "[1,]x", "{\"a\" 1}", "tru", "1 2", "\"open")
-        @test_throws Exception KD._json_parse(bad)
-    end
+@testset "metadata that is not Triton's" begin
+    json(text) = (f = tempname() * ".json"; write(f, text); f)
+    says(f, what) = (e = try f(); nothing catch e; e end; e isa ArgumentError && occursin(what, e.msg))
+    @test says(() -> triton_binary(tempname() * ".json"), "not found")
+    @test says(() -> triton_binary(json("{not json")), "not valid JSON")
+    @test says(() -> triton_binary(json("")), "not valid JSON")
+    @test says(() -> triton_binary(json("[1, 2]")), "not a Triton metadata object")
+    @test says(() -> triton_binary(json("""{"name": "k"}""")), "lacks the Triton metadata")
 end
 
 @testset "shared_mem" begin
@@ -64,7 +60,7 @@ else
     float32_sets = filter(set -> set.T === Float32, TRITON_SETS)
     @testset "$(set.label): triton_binary and the compiled signature, $(k.name)" for set in float32_sets, k in triton_kernels(set)
         p = triton_paths(k.name, set)
-        meta = KD._json_parse(read(p.json, String))
+        meta = JSON.parse(read(p.json, String))
         kinds = ptx_param_kinds(read(p.ptx, String))
         known = get(TRITON_KNOWN, set.version, nothing)
 

@@ -7,34 +7,41 @@ variants picked from the inputs. See the documentation for tutorials and the API
 """
 module KernelDispatch
 
+import JSON
 import Preferences
 
 using TOML
 using KernelAbstractions
 
-include("backend.jl")
-include("kernel.jl")
-include("formats.jl")
-include("preferences.jl")
-include("call.jl")
-include("traced_vjp.jl")
-include("signature.jl")
-include("ka.jl")
-include("triton.jl")
+include("backend/interface.jl")
+include("backend/tracing.jl")
+include("backend/runtime.jl")
+include("kernel/types.jl")
+include("kernel/interface.jl")
+include("kernel/registry.jl")
+include("kernel/selection.jl")
+include("kernel/manifest.jl")
+include("kernel/preferences.jl")
+include("backend/formats.jl")
+include("launch/arrays.jl")
+include("launch/call.jl")
+include("launch/prepare.jl")
+include("launch/timing.jl")
+include("launch/recording.jl")
+include("launch/signature.jl")
+include("binaries/ka.jl")
+include("binaries/triton.jl")
+include("experimental.jl")
 
-export AbstractKernelOp, AbstractKernel, KernelBinary, OutArray, InOutArray
-export register_kernel!, add_variant!, use_kernel!, current_kernel, list_kernels
-export reset_kernel!, set_default_kernel!, clear_default_kernel!, selected_kernel
-export call_binary, run_binary, prepare_launch, time_binary, ka_compile, triton_binary, backend_of
+export AbstractKernelOp, AbstractKernel, KernelBinary, OutArray, InOutArray, @default_kernel
+export add_variant!, use_kernel!, current_kernel, list_kernels
+export reset_kernel!, set_default_kernel!, clear_default_kernel!
+export call_binary, ka_compile, triton_binary
 
-public opname, default_kernel, @default_kernel, default_candidates, kernelname, host, forward, backward,
-    variant_key, extras, nearest, build!, source_tag, cache_dir, variants, variant, record_bindings, execute,
-    Launch, KernelBackend, CPUBackend, MetalBackendTag, CUDABackendTag, ROCmBackendTag, UnknownBackend,
-    GPUBackend, realtype, traced_autodiff, KERNEL_IN_TRACED_AUTODIFF, traced_autodiff_call, compile_autodiff, code_autodiff,
-    compile_traced, @compile, traced_vjp_call,
-    tracing, untraced, cache_root, ka_binary_cache_dir,
-    current_target, device_available, device_zeros, max_threads, device_backend,
-    to_device, release!, DeviceCaps, device_caps, ASYNC_LAUNCHES
+# `public` is syntax from Julia 1.11, so the file that uses it is only parsed there.
+@static if VERSION >= v"1.11.0-DEV.469"
+    include("public.jl")
+end
 
 """
     device_zeros(proto, T, dims...) -> array

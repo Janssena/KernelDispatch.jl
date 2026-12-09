@@ -75,7 +75,9 @@ struct Pair2{A,B}; a::A; b::B; end
 
 @testset "tokens are lossless for types outside the table" begin
     tok = KD._type_token
-    @test tok(Float32) == "f32" && tok(BFloat16) == "bf16" && tok(Core.BFloat16) == "bf16" && tok(Bool) == "bool"
+    @test tok(Float32) == "f32" && tok(BFloat16) == "bf16" && tok(Bool) == "bool"
+    # Julia 1.11 has its own `Core.BFloat16`, with the same layout and the same token.
+    isdefined(Core, :BFloat16) && @test tok(Core.BFloat16) == "bf16"
     # parametric types differ by their parameters
     @test tok(ComplexF32) != tok(ComplexF64)
     @test tok(Pair2{Float32,Int32}) != tok(Pair2{Float32,Int64})

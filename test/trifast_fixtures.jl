@@ -5,10 +5,13 @@
 # no knowledge of trifast). Tensors are raw row-major files; Julia reads them with the dimensions reversed, which is the
 # same memory the kernel addresses with torch's strides.
 
+using JSON
+using KernelDispatch: run_binary
+
 isdefined(@__MODULE__, :fixture_dir) || include(joinpath(@__DIR__, "fixture_root.jl"))
 const TRIFAST_FIXTURES = fixture_dir("trifast")        # the `trifast/` directory, or "" if there is none (see fixture_root.jl)
 have_trifast_fixtures() = !isempty(TRIFAST_FIXTURES) && isfile(joinpath(TRIFAST_FIXTURES, "case.json"))
-trifast_case() = KernelDispatch._json_parse(read(joinpath(TRIFAST_FIXTURES, "case.json"), String))
+trifast_case() = JSON.parse(read(joinpath(TRIFAST_FIXTURES, "case.json"), String))
 
 # A tensor file as a Julia array (dimensions reversed from torch's).
 function trifast_read(file::AbstractString, info)

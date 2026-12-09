@@ -10,6 +10,7 @@
 # fixtures' `logit_scale_kernel!` (y[i] = a * x[i]) built by `ka_compile` for each element type.
 
 using Test, Random, KernelDispatch, Reactant, BFloat16s
+using KernelDispatch: run_binary
 isdefined(@__MODULE__, :LS_TG) || include(joinpath(@__DIR__, "..", "fixtures.jl"))
 isdefined(@__MODULE__, :ELEMENTWISE_RTOL) || include(joinpath(@__DIR__, "..", "precision.jl"))
 

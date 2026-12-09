@@ -7,6 +7,12 @@ CurrentModule = KernelDispatch
 This page is the API: what a user calls and what a kernel author defines. What a *backend* implements (a new
 GPU vendor, a new binary ABI) is on the [backend interface](backend.md) page and may change.
 
+`using KernelDispatch` brings in the everyday names: the types, `@default_kernel`, `add_variant!`, `use_kernel!` and its
+companions, `call_binary`, `ka_compile` and `triton_binary`. The rest are public and used qualified or imported
+(`KernelDispatch.run_binary`, `using KernelDispatch: run_binary`): the names for a kernel author to define (`host`,
+`forward`, `backward`, ...) and the lower-level ones for a tuner or a backend (`run_binary`, `prepare_launch`,
+`time_binary`, `backend_of`, `selected_kernel`, `register_kernel!`).
+
 ```@docs
 KernelDispatch
 ```
@@ -125,12 +131,9 @@ release!
 ```@docs
 tracing
 untraced
-@compile
-compile_autodiff
-code_autodiff
-compile_traced
-traced_vjp_call
 traced_autodiff
 traced_autodiff_call
 KERNEL_IN_TRACED_AUTODIFF
 ```
+
+The features that may change in any release are on the [Experimental](experimental.md) page.

@@ -18,8 +18,7 @@ Two things are easy to get wrong and are silent when wrong: the `backend_config`
 by `threadgroup_position_in_grid`.
 """
 function _metal_kernel_lib(name, libpath, operands, result_shapes, layout; grid,
-        threadgroup=1024, reverse=nothing, active_operands=nothing, shared_mem::Integer=0,
-        result_eltypes
+        threadgroup=1024, shared_mem::Integer=0, result_eltypes
 )
     any(e -> first(e) === :inout, layout) && throw(ArgumentError(
         "an `InOutArray` argument cannot be traced on Metal: jax-mps' kernel call cannot alias a result to an operand " *
@@ -39,7 +38,7 @@ function _metal_kernel_lib(name, libpath, operands, result_shapes, layout; grid,
           "\"dispatch\":\"threadgroups\",\"buffers\":[" * join(slots, ",") * "]}"
 
     return _embed_custom_call("mps.metal_kernel_lib", operands, result_shapes;
-        backend_config=cfg, reverse, active_operands, label=name, result_eltypes)
+        backend_config=cfg, result_eltypes)
 end
 
 """

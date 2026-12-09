@@ -8,6 +8,7 @@
 # a Float64 reference from the same rounded inputs, within that type's tolerance (test/precision.jl).
 
 using Test, KernelDispatch, SDPAOps, KernelAbstractions, BFloat16s, Random
+using KernelDispatch: prepare_launch, run_binary, time_binary, register_kernel!
 isdefined(@__MODULE__, :ALL_ELTYPES) || include(joinpath(@__DIR__, "..", "precision.jl"))
 isdefined(@__MODULE__, :Residual) || include(joinpath(@__DIR__, "..", "fixtures.jl"))
 isdefined(@__MODULE__, :sdpa_binary_args) || include(joinpath(@__DIR__, "..", "sdpa_helpers.jl"))
