@@ -1,4 +1,4 @@
-# `KernelDispatch.compile_autodiff`: Enzyme gradients through kernel ops in a Reactant-compiled program, on the backend's
+# `KernelDispatch.Experimental.compile_autodiff`: Enzyme gradients through kernel ops in a Reactant-compiled program, on the backend's
 # own Reactant client (`traced_client()`: jax-mps on Metal, Reactant's CUDA client on CUDA). The reference is the same
 # program on Reactant's CPU client, where every op call takes its `host` path (plain XLA, differentiated by Enzyme).
 #
@@ -7,7 +7,7 @@
 # output feeds `Residual` again with another scalar. A constant argument (`Const(k)`) trims Enzyme's derivative at that
 # call site, which the stand-ins' packed signature must absorb.
 #
-# A NamedTuple op argument (`ResidualP`) and kernels inside a `@trace` loop are covered too, as is `KernelDispatch.@compile`.
+# A NamedTuple op argument (`ResidualP`) and kernels inside a `@trace` loop are covered too, as is `KernelDispatch.Experimental.@compile`.
 
 
 using Test, Random, KernelDispatch, SDPAOps, Enzyme, Reactant
@@ -92,7 +92,7 @@ else
                 args = map(Reactant.to_rarray, ad_host)
 
                 @testset "every argument active" begin
-                    c = KernelDispatch.compile_autodiff(ad_grad_all, args...)
+                    c = KernelDispatch.Experimental.compile_autodiff(ad_grad_all, args...)
                     ref = ad_reference(ad_grad_all, ad_host...)
                     for run in 1:2                                   # the compiled program, called again
                         g = c(args...)
@@ -105,7 +105,7 @@ else
                 end
 
                 @testset "a constant argument (Const(k))" begin
-                    c = KernelDispatch.compile_autodiff(ad_grad_constk, args...)
+                    c = KernelDispatch.Experimental.compile_autodiff(ad_grad_constk, args...)
                     ref = ad_reference(ad_grad_constk, ad_host...)
                     g = c(args...)
                     @test g[3] === nothing && ref[3] === nothing
@@ -114,7 +114,7 @@ else
 
                 @testset "arguments in a NamedTuple" begin
                     p = (; x=args[1], w=args[2], v=args[4], y=args[5])
-                    c = KernelDispatch.compile_autodiff(ad_grad_nt, p, args[3])
+                    c = KernelDispatch.Experimental.compile_autodiff(ad_grad_nt, p, args[3])
                     gp, gk = c(p, args[3])
                     ref = ad_reference(ad_grad_all, ad_host...)
                     @test keys(gp) == (:x, :w, :v, :y)
@@ -123,15 +123,15 @@ else
                     @test ad_relerr(gp.y, ref[5]) < 1.0f-4
                 end
 
-                @testset "KernelDispatch.@compile" begin
-                    c = KernelDispatch.@compile ad_grad_all(args...)
+                @testset "KernelDispatch.Experimental.@compile" begin
+                    c = KernelDispatch.Experimental.@compile ad_grad_all(args...)
                     ref = ad_reference(ad_grad_all, ad_host...)
                     g = c(args...)
                     @test all(i -> ad_relerr(g[i], ref[i]) < 1.0f-4, 1:5)
                 end
 
                 @testset "the rewritten program" begin
-                    text = KernelDispatch.code_autodiff(ad_grad_all, args...)
+                    text = KernelDispatch.Experimental.code_autodiff(ad_grad_all, args...)
                     @test !occursin("KDStandIn_", text)              # every stand-in call was replaced
                     @test occursin(TRACED_CALL_TARGET, text)         # by the kernels
                     @test occursin("KDBackward_", text)              # and the backward functions are reached
@@ -143,7 +143,7 @@ else
 
         @testset "a NamedTuple op argument, kernels in a @trace loop" begin
             args = map(Reactant.to_rarray, ad_host)
-            c = KernelDispatch.@compile ad_grad_more(args...)
+            c = KernelDispatch.Experimental.@compile ad_grad_more(args...)
             ref = ad_reference(ad_grad_more, ad_host...)
             g = c(args...)
             @testset "gradient $i" for i in 1:5
@@ -156,7 +156,7 @@ else
             mkst() = (; rng=Reactant.ReactantRNG(Reactant.to_rarray(UInt64[1, 3])))
             s1, s2 = mkst(), mkst()
             draw = Reactant.@compile ad_draw(s1.rng)            # the same draws, by Reactant's own compile
-            c = KernelDispatch.compile_autodiff(ad_grad_rng, args..., s2)
+            c = KernelDispatch.Experimental.compile_autodiff(ad_grad_rng, args..., s2)
             for run in 1:2
                 noise = Array(draw(s1.rng))
                 ref = ad_reference(ad_grad_all, x .* noise, w, k, v, y)[1] .* noise     # the chain rule through x .* noise
@@ -178,7 +178,7 @@ else
             # A device array the function captures cannot be mapped to a parameter of the compiled program.
             xr = args[1]
             captured(w, k, v, y) = Enzyme.gradient(Reverse, (w, k, v, y) -> ad_prog(xr, w, k, v, y), w, k, v, y)
-            @test_throws ArgumentError KernelDispatch.compile_autodiff(captured, args[2:end]...)
+            @test_throws ArgumentError KernelDispatch.Experimental.compile_autodiff(captured, args[2:end]...)
         end
     finally
         Reactant.set_default_backend(prev)

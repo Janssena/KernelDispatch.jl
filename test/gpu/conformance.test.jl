@@ -4,6 +4,7 @@
 # their own tests; this is the contract a backend extension implements.
 
 using Test, Random, KernelDispatch, Reactant, BFloat16s
+using KernelDispatch: prepare_launch, run_binary, time_binary
 isdefined(@__MODULE__, :ELEMENTWISE_RTOL) || include(joinpath(@__DIR__, "..", "precision.jl"))
 
 

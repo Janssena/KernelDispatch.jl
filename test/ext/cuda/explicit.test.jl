@@ -11,6 +11,7 @@
 # calling convention: KERNELDISPATCH_CUDA_CUSTOM_CALL=<target>@<api_version> selects it.
 
 using Test, Random, KernelDispatch, Reactant
+using KernelDispatch: run_binary
 isdefined(@__MODULE__, :Residual) || include(joinpath(@__DIR__, "..", "..", "fixtures.jl"))
 
 if GPU === :cuda

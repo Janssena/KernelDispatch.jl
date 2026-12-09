@@ -2,6 +2,7 @@
 # copied and hashed but never opened.
 
 using Test, KernelDispatch
+using KernelDispatch: register_kernel!
 isdefined(@__MODULE__, :Residual) || include(joinpath(@__DIR__, "..", "fixtures.jl"))
 
 
@@ -69,8 +70,9 @@ end
     epoch = KD.SWITCH_EPOCH[]
     use_kernel!(:residual, :other)                            # unchanged: no redefinition
     @test KD.SWITCH_EPOCH[] == epoch
-    # A `let` (like a function) runs in the world it started in; a `@testset` body would not.
-    stale = let
+    # A function runs in the world it started in. (A top-level `let` does too from Julia 1.11 on, but Julia 1.10 interprets
+    # it and sees the switch at once, so the call has to be in a compiled function to test this on every version.)
+    function switch_then_call()
         use_kernel!(:residual, :plain)
         try
             KD.selected_kernel(Residual())
@@ -78,6 +80,7 @@ end
             e
         end
     end
+    stale = switch_then_call()
     @test stale isa ArgumentError && occursin("forward(op, kernel", stale.msg)
     @test current_kernel(:residual) === :plain
     @test KD.selected_kernel(Residual()) === ResidualPlain()
@@ -275,6 +278,17 @@ add_variant!(Residual(), BwdLess(), (); fwd=KernelBinary(fake_bin("f"); threadgr
     @test occursin("has the launches :bwd, :fwd", msg(BwdLess()))
     @test occursin("has no `backward`", msg(Other()))
     @test !occursin("launches", msg(Other()))             # no variant here, so no hint
+end
+
+@testset "a missing host, forward or backward says how to extend it" begin
+    struct Bare <: AbstractKernelOp end
+    struct BareKernel <: AbstractKernel end
+    hint(f) = "import KernelDispatch: $f"
+    msg(f) = try f(); "" catch e; e.msg end
+    @test occursin("no host implementation", msg(() -> KD.host(Bare(), [1.0f0])))
+    @test occursin(hint(:host), msg(() -> KD.host(Bare(), [1.0f0])))
+    @test occursin(hint(:forward), msg(() -> KD.forward(Bare(), BareKernel(), [1.0f0])))
+    @test occursin(hint(:backward), msg(() -> KD.backward(Bare(), BareKernel(), (), nothing, nothing)))
 end
 
 # Names default to the types'; an op declaring `@default_kernel` needs no registration.

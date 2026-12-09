@@ -9,6 +9,7 @@
 # old values, eagerly and in a trace) and `atomic_sum_kernel` adds atomically into one slot of a zero-filled output.
 
 using Test, KernelDispatch, Reactant, BFloat16s
+using KernelDispatch: run_binary
 isdefined(@__MODULE__, :TRITON_SETS) || include(joinpath(@__DIR__, "..", "..", "triton_fixtures.jl"))
 isdefined(@__MODULE__, :ELEMENTWISE_RTOL) || include(joinpath(@__DIR__, "..", "..", "precision.jl"))
 

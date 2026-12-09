@@ -12,6 +12,7 @@
 # 3. A LATE ERROR. A launch that fails device-side does not throw at the launch (not probed: it needs a faulting kernel).
 
 using Test, Random, KernelDispatch
+using KernelDispatch: run_binary
 const KD = KernelDispatch
 include(joinpath(@__DIR__, "..", "gpu_backend.jl"))
 GPU === nothing && (println("no GPU backend"); exit(0))

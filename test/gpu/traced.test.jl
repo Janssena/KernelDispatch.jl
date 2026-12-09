@@ -4,6 +4,7 @@
 # autodiff refusal, a zero-filled output after the output-first KA kernels, and the binary-level launch features.
 
 using Test, Random, KernelDispatch, Reactant, Enzyme
+using KernelDispatch: run_binary
 isdefined(@__MODULE__, :Residual) || include(joinpath(@__DIR__, "..", "fixtures.jl"))
 
 const _CLIENT = traced_client()

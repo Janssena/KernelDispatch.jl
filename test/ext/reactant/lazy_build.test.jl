@@ -7,6 +7,7 @@
 # trace that triggers the build, nothing is built beforehand.
 
 using Test, Random, KernelDispatch, Reactant, BFloat16s
+using KernelDispatch: run_binary
 isdefined(@__MODULE__, :LS_TG) || include(joinpath(@__DIR__, "..", "..", "fixtures.jl"))            # logit_scale_kernel!, LS_TG
 isdefined(@__MODULE__, :ELEMENTWISE_RTOL) || include(joinpath(@__DIR__, "..", "..", "precision.jl"))
 

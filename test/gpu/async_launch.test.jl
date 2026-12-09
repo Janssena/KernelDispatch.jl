@@ -7,6 +7,7 @@
 # Launches wait by default; this file opts in to `KD.ASYNC_LAUNCHES` for its duration and restores it afterwards.
 
 using Test, Random, LinearAlgebra, KernelDispatch
+using KernelDispatch: run_binary, time_binary
 isdefined(@__MODULE__, :Residual) || include(joinpath(@__DIR__, "..", "fixtures.jl"))
 
 async_was = KD.ASYNC_LAUNCHES[]

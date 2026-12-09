@@ -6,7 +6,6 @@
 using Test, KernelDispatch, Reactant, Zlib_jll, BFloat16s
 
 const RXC = Base.get_extension(KernelDispatch, :KernelDispatchReactantExt)
-isdefined(@__MODULE__, :reverse_symbol) || include(joinpath(@__DIR__, "..", "..", "ir_utils.jl"))
 
 # --- a minimal protobuf reader: field => [values], length-delimited values as bytes ----------------------
 function pb_read(data::AbstractVector{UInt8})

@@ -8,6 +8,7 @@
 # second launch of the same binary differ; does it matter that nothing else ran before in this process.
 
 using Test, KernelDispatch, Reactant, CUDA, BFloat16s
+using KernelDispatch: run_binary
 include(joinpath(@__DIR__, "..", "..", "triton_fixtures.jl"))
 include(joinpath(@__DIR__, "..", "..", "precision.jl"))
 

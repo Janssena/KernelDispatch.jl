@@ -5,6 +5,7 @@
 # come from gpu_backend.jl.
 
 using Test, Random, KernelDispatch, SDPAOps, Enzyme, BFloat16s
+using KernelDispatch: prepare_launch, run_binary, time_binary, register_kernel!
 isdefined(@__MODULE__, :ELEMENTWISE_RTOL) || include(joinpath(@__DIR__, "..", "precision.jl"))
 isdefined(@__MODULE__, :Residual) || include(joinpath(@__DIR__, "..", "fixtures.jl"))
 
