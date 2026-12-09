@@ -479,6 +479,7 @@ is the number of threadgroups along each axis, `cld.(extent, tile)`: with 100 qu
 binding rules. A tuner compiling candidates calls it directly, without registering each one:
 
 ```julia
+using KernelDispatch: run_binary             # public, not exported: a tuner's API
 cand = ka_compile(KernelDispatch.device_backend(), sdpa_ka!, argtypes; tg=128, name="sdpa_fwd_t128")
 o, = run_binary(cand, OutArray(Float32, dv, n), q, k, v, d, n, m, dv, scale; extent=n)
 ```
@@ -493,6 +494,7 @@ sequence, every repetition dispatching all of them in order. Together with `reco
 records carry each `Launch`, that times everything one op call launches:
 
 ```julia
+using KernelDispatch: time_binary
 launches = [r.launch for r in KernelDispatch.record_bindings(() -> SDPA()(q, k, v))]
 t = time_binary(launches; reps=10)      # seconds per call, kernels only
 ```

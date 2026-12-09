@@ -29,7 +29,7 @@ backend decides what it can launch from those.
 | `target_id`, `compatible_target` | architecture, and whether a binary fits it | `""`, accept | portable | `sm_XY` |
 | `ka_backend_object`, `ka_state_words`, `ka_prelude`, `ka_grid`, `ka_layout`, `_ka_compile` | KernelAbstractions binaries (`abi = :ka`) | error (`nothing` for `ka_layout`) | yes (state word, context bytes) | yes (flat: no state, six integers) |
 | `abi_prelude_and_grid` | another ABI's hidden arguments | error | none | none |
-| `custom_call`, `traced_support` | embedding in a Reactant trace, and what it cannot carry | error, accept | `mps.metal_kernel_lib` | `triton_kernel_call_ffi` (any binary; `reverse` rules refused) |
+| `custom_call`, `traced_support` | embedding in a Reactant trace, and what it cannot carry | error, accept | `mps.metal_kernel_lib` | `triton_kernel_call_ffi` (any binary) |
 
 **Traced CUDA and buffer order.** XLA's kernel-call handler hands a launch's buffers over as operands, then results, and
 binds a kernel's buffer parameters to them in that order. Kernels cannot be asked to list inputs before outputs (KA
@@ -108,7 +108,7 @@ traced_support
 The checklist, in the order that finds problems fastest. ROCm is the next vendor, and the notes say what is likely
 to differ.
 
-1. **A tag and its formats.** `MetalBackendTag`, `CUDABackendTag` and `ROCmBackendTag` already exist in `src/backend.jl`
+1. **A tag and its formats.** `MetalBackendTag`, `CUDABackendTag` and `ROCmBackendTag` already exist in `src/backend/interface.jl`
    with their [`supported_formats`](@ref) (`.hsaco` for ROCm). A new vendor adds a tag and a method.
 2. **An extension** that loads on the vendor's package, pushes the tag onto [`LOADED_BACKENDS`](@ref) in `__init__`
    only when the device is usable, and defines [`backend_of`](@ref) for its arrays and [`device_dense`](@ref) for the

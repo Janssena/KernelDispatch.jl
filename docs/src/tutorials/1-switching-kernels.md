@@ -24,7 +24,7 @@ struct SDPAKA <: AbstractKernel end          # a KernelAbstractions kernel, comp
 kernelname(::FlashAttn) = :flash             # optional (default = struct name, i.e. `:FlashAttn`)
 kernelname(::SDPAKA) = :ka
 
-KernelDispatch.@default_kernel SDPA FlashAttn() SDPAKA()
+@default_kernel SDPA FlashAttn() SDPAKA()
 ```
 
 - `@default_kernel` lists the kernels that can be the op's **default**. The first, `FlashAttn()`, is the
@@ -137,7 +137,7 @@ from the next session. A name that isn't one of the `@default_kernel` candidates
 ```
 julia> set_default_kernel!(:sdpa, :nope)
 ERROR: ArgumentError: kernel `:nope` is not a default candidate of op `:sdpa`. Candidates: :flash, :ka
-(listed in its `KernelDispatch.@default_kernel`)
+(listed in its `@default_kernel`)
 ```
 
 ### How this works

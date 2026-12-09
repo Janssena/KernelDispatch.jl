@@ -22,41 +22,18 @@ persisting defaults, registering a compiled binary or a KA kernel, custom `forwa
 gradients, and compiling a Triton kernel to a `.metallib` or a `.cubin`. Every exported and public name is documented in
 the [API reference](api.md).
 
-**Backends.** Metal runs prebuilt `.metallib` binaries and KernelAbstractions kernels (compiled to `.metallib`); CUDA
-runs prebuilt `.cubin` / `.ptx` files, KernelAbstractions kernels (compiled to `.cubin`) and kernels compiled by Triton
-(`triton_binary`), once `CUDA.jl` is loaded. A prebuilt `.metallib` is Metal-only, so an op that ships one (like the
-`FlashAttn` kernel of the examples) needs a KA kernel to run on CUDA. Under Reactant a binary is embedded as a
-`stablehlo.custom_call`: on Metal through jax-mps, on CUDA through XLA's `triton_kernel_call_ffi` handler. CUDA's KA
-binaries are built without CUDA.jl's kernel state, so the same file launches eagerly and from a trace; the price is
-that such a kernel must not be able to throw. A kernel's buffers may come in any order, and a kernel that updates an
-array in place takes it as an [`InOutArray`](@ref).
+**Backends.** Metal runs prebuilt `.metallib` binaries and KernelAbstractions kernels; CUDA runs `.cubin` / `.ptx`
+files, KernelAbstractions kernels and Triton kernels (`triton_binary`); under Reactant a binary is embedded as a
+`stablehlo.custom_call`. ROCm is not implemented. The [Backends](backends.md) page has what runs where, how a launch goes, what is tested, and the limits.
 
-**Precisions.** `Float32`, `Float16` and `BFloat16` are all supported, eagerly and from a Reactant trace, on Metal and on
-CUDA: buffers of any of the three, outputs allocated in their own type (`OutArray(Float16, n)`), and launches that mix
-them (a `BFloat16` output next to a `Float32` one, half-precision buffers with a `Float32` scalar). A binary is chosen by the
-element type through the variant key, so one op can ship a binary per precision, and what a kernel accumulates in is its
-own choice (the example `SDPAOps` reads and writes `T` and sums in `Float32`). A binary carries the types it was compiled
-for, and a launch with other types is refused instead of computing garbage (see *Argument types are checked* below).
-`Float64` is not a goal. Kernels compiled by Triton are the exception: in half precision they
-are tested with Triton 3.2.0 only. A 2-byte scalar cannot be passed to XLA's handler on CUDA, so it is refused
-in a trace (pass a `Float32` scalar, as the half-precision kernels here do).
+**Precisions.** `Float32`, `Float16` and `BFloat16` work on Metal and CUDA, eagerly and from a Reactant trace, including
+launches that mix them. You state the element type where you allocate an output (`OutArray(Float16, n)`) and register one
+binary per precision through the variant key. `Float64` is not a goal. Details and the limits: [Backends](backends.md).
 
-**Argument types are checked.** A binary takes raw pointers and bits scalars, so one compiled for `float*` and handed a `Float16`
-array would run and compute something else. `ka_compile` records the signature of the kernel it builds, and a launch whose
-types differ is refused with the argument named (`check_types=false` skips the check). For a prebuilt binary, say what
-it takes with `KernelBinary(...; signature=(Vector{Float32}, Float32, Int32))`; without one the first launch warns once
-and prints the `signature=` that fits (`signature=false` silences that). Which types, in which order, and what is not
-checked: [Signatures](signatures.md).
-
-**What is tested.** Metal (eager and traced) on Apple silicon, in `Float32`, `Float16` and `BFloat16`: prebuilt,
-KernelAbstractions and `SDPAOps` kernels, gradients through Enzyme, mixed-type outputs. CUDA on one NVIDIA A40 (sm_86): prebuilt,
-KernelAbstractions and Triton binaries, eager and traced, in `Float32`, and `Float16` and `BFloat16` for prebuilt PTX and cubin,
-KernelAbstractions kernels, `SDPAOps` and gradients, eager and traced. Kernels compiled by Triton are tested with Triton 3.2.0 and 3.8.0
-(small test kernels, which differ in their hidden trailing pointers) in `Float32`, and with 3.2.0 in `Float16` and `BFloat16` too;
-[trifast](https://github.com/latkins/trifast)'s four triangle-attention kernels (3.2.0, `Float32`) are checked against torch. ROCm is not implemented. A Triton
-binary is compiled for the specialisation of the arguments it was first launched with (integers equal to 1 or divisible
-by 16), so a registered one serves only launches in the same class. See the [Backends](backends.md) page for the
-matrix and the limits.
+**Argument types are checked.** A binary takes raw pointers, so one compiled for `float*` and handed a `Float16` array
+would run and compute something else. A launch whose types differ from the binary's signature is refused with the
+argument named: `ka_compile` records the signature itself, and for a prebuilt binary you declare it with
+`KernelBinary(...; signature=(Vector{Float32}, Float32, Int32))`. See [Signatures](signatures.md).
 
 ## Concepts
 
@@ -91,7 +68,7 @@ host(::SDPA, q, k, v) = v * softmax((k' * q) ./ sqrt(Float32(size(q, 1))))
 struct FlashAttn <: AbstractKernel end
 
 # For package developers
-KernelDispatch.@default_kernel SDPA FlashAttn()
+@default_kernel SDPA FlashAttn()
 
 add_variant!(
   SDPA(), FlashAttn(); fwd = KernelBinary("flash.metallib"; threadgroup=64)
@@ -140,9 +117,9 @@ A KernelAbstractions kernel joins the op the same way, with its own `forward` an
 
 - **Eager Enzyme:** one rule on `forward(op, kernel, args...)` covers every op and runs your
   [`backward`](@ref), so Enzyme never enters your `forward` or the binary.
-- **Under Reactant:** compile with [`KernelDispatch.@compile`](@ref KernelDispatch.@compile) instead of
+- **Under Reactant (experimental):** compile with [`KernelDispatch.Experimental.@compile`](@ref) instead of
   `Reactant.@compile`, and each kernel op in the differentiated code runs your [`backward`](@ref). Reverse mode only;
-  tested on Metal, not yet on CUDA. Under Reactant's own `@compile` and `@jit`, a gradient traced *through* a kernel
+  tested on Metal, not yet on CUDA. It relies on how Reactant orders its passes, so it can change in any release. Under Reactant's own `@compile` and `@jit`, a gradient traced *through* a kernel
   throws, because Enzyme-JAX cannot differentiate a custom call yet. There is a work in progress PR in Enzyme to address this:
   [EnzymeAD/Enzyme#2516](https://github.com/EnzymeAD/Enzyme/issues/2516).
 

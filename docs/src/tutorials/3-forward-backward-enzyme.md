@@ -166,11 +166,17 @@ o, gq, gk, gv = gpu_grads(qd, kd, vd, w)
 
 ### Under Reactant
 
+!!! warning "Experimental"
+    Gradients through kernels under Reactant are in [`KernelDispatch.Experimental`](../experimental.md): no versioning promise, and they depend
+    on how Reactant orders its optimization passes, so a Reactant release can break them. CI tests them against many
+    Reactant releases, and a Reactant newer than the last one tested warns at the first such compile. When Enzyme-JAX can
+    differentiate custom calls, plain `Reactant.@compile` should do this and `Experimental.@compile` will go.
+
 In a Reactant-compiled program the forward is a custom call that names the binary. Enzyme-JAX can't
 differentiate a custom call yet (EnzymeAD/Enzyme#2516), so under Reactant's own `@compile` and `@jit` a
 gradient traced *through* the op throws instead of silently giving a wrong answer.
 
-Compile such a program with `KernelDispatch.@compile` instead. It takes the same options as `Reactant.@compile`
+Compile such a program with `KernelDispatch.Experimental.@compile` instead. It takes the same options as `Reactant.@compile`
 and returns a callable:
 
 ```julia
@@ -180,21 +186,21 @@ loss(q, k, v, w) = sum(SDPA()(q, k, v) .* w)
 grads(q, k, v, w) = Enzyme.gradient(Reverse, loss, q, k, v, Const(w))
 
 args = map(Reactant.to_rarray, (q, k, v, w))
-g = KernelDispatch.@compile grads(args...)
+g = KernelDispatch.Experimental.@compile grads(args...)
 gq, gk, gv, _ = g(args...)
 ```
 
 Each kernel op called inside the differentiated code runs its `forward` binary, and its derivative is the op's
 `backward`: a `:bwd` binary, or plain traced Julia as SDPAOps' is. A program without such calls is compiled by
-`Reactant.@compile` itself, traced once, so `KernelDispatch.@compile` can stand in for it. It reads the call as
+`Reactant.@compile` itself, traced once, so `KernelDispatch.Experimental.@compile` can stand in for it. It reads the call as
 Reactant's macro does: broadcast calls work, and keyword arguments are fixed when compiling. Pass device arrays
 positionally; Reactant does not support them as keywords.
-`KernelDispatch.compile_autodiff(grads, args...)` is the explicit form, which always takes the route below.
+`KernelDispatch.Experimental.compile_autodiff(grads, args...)` is the explicit form, which always takes the route below.
 
 How it works: while tracing, each kernel call inside autodiff becomes a call to a differentiable stand-in function.
 Reactant's passes and Enzyme run; Enzyme generates a derivative function for each stand-in. The calls are then pointed
 at functions that run the op's `forward` and `backward`, after checking each signature (a mismatch is a compile error,
-never a wrong gradient), and the result is compiled with Reactant's full pipeline. `KernelDispatch.code_autodiff(grads,
+never a wrong gradient), and the result is compiled with Reactant's full pipeline. `KernelDispatch.Experimental.code_autodiff(grads,
 args...)` returns the rewritten program. The `backward` gets the outputs of a recomputed `forward`, which XLA merges
 with the original call.
 

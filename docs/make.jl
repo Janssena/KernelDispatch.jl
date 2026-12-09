@@ -24,6 +24,7 @@ makedocs(;
         "Signatures" => "signatures.md",
         "Backends" => "backends.md",
         "API reference" => "api.md",
+        "Experimental" => "experimental.md",
         "Backend interface" => "backend.md",
     ],
 )
