@@ -1,13 +1,51 @@
-# Every Reactant internal the two-stage compile (`KD.compile_autodiff`, `KD.@compile`) touches, and nothing else, so
-# that a Reactant upgrade that changes one breaks this file only. `test/ext/reactant/traced_vjp.test.jl` runs each of
-# them on Reactant's CPU client (in CI), which names the one that broke.
-#
-# Kept to what Reactant itself has used unchanged from 0.2.279 to 0.2.309: `make_mlir_fn`'s keywords, the traced-array
-# constructor, `WITHIN_AUTODIFF`, `call_with_native`, `code_hlo`, `optimization_passes`, `enzyme_pass`,
-# `__get_compile_options_and_kwargs`, `Compiler.compile`, `Ops.hlo_call`, `make_tracer` with `OrderedIdDict`,
-# `TracedUtils.get_paths` / `set_paths!` / `set_mlir_data!`, and the basic `MLIR.IR` API.
+# Reactant names the extension uses that Reactant does not document or export, so that a Reactant release that changes
+# one breaks this file only. Each group says what it is for and, where there is one, the documented alternative that
+# cannot do it yet. `test/ext/reactant/traced_vjp.test.jl` exercises them, and CI runs it on many Reactant versions.
 
 const MLIR = Reactant.MLIR
+
+# `TESTED_MAX` is the newest Reactant the CI sweep has passed on; a newer one gets a notice at the first two-stage compile (`with_untested_notice`).
+const TESTED_MAX = v"0.2.312"
+
+reactant_untested(version=pkgversion(Reactant)) = version !== nothing && version > TESTED_MAX
+
+# Runs a two-stage compile (`f()`), the one place that depends on Reactant's private pass order. On a Reactant newer
+# than `TESTED_MAX` it warns once per session, and again, with the likely cause, if the compile throws.
+function with_untested_notice(f; version=pkgversion(Reactant))
+    reactant_untested(version) || return f()
+    @warn "KernelDispatch's two-stage compile (`KernelDispatch.Experimental.@compile`, `compile_autodiff`) was last tested with " *
+          "Reactant $TESTED_MAX; this is $version. It copies part of Reactant's private pass order, which changes " *
+          "between releases." maxlog = 1
+    try
+        return f()
+    catch
+        @warn "The two-stage compile failed on Reactant $version, newer than the last tested $TESTED_MAX: a change " *
+              "in Reactant's internals (see ext/KernelDispatchReactantExt/compat.jl) may be the cause."
+        rethrow()
+    end
+end
+
+# --- backend and trace detection -----------------------------------------------------------------------------------
+
+# Whether the code being traced is inside an `autodiff`. Documented: `EnzymeCore.within_autodiff`, which Reactant
+# overlays to read this flag, and which is what this calls. The flag itself is only needed to *clear* it
+# (`outside_autodiff`).
+within_autodiff() = Reactant.EnzymeCore.within_autodiff()
+
+# A device array (as opposed to a traced one). Documented in the partial-evaluation tutorial.
+const ConcreteArray = Reactant.AbstractConcreteArray
+
+# The name of the platform of the default client. `Reactant.XLA.platform_name` / `default_backend` are shown in the
+# julia-cpu tutorial but are not in the API reference.
+default_platform() = Reactant.XLA.platform_name(Reactant.XLA.default_backend())
+
+# `x` as a plain traced array. Documented as `ReactantCore.materialize_traced_array` under "Internal utils".
+materialize_array(x) = Reactant.ReactantCore.materialize_traced_array(x)
+
+# `f(args...)` as ordinary Julia during a trace, which Reactant's tracing rewrite must not interpret. No documented
+# equivalent; `Reactant.@skip_rewrite_func` marks a function for the whole session instead, which would also stop
+# its callees from being traced when KernelDispatch is used from user code.
+native(f, args...) = Reactant.call_with_native(f, args...)
 
 # --- tracing -------------------------------------------------------------------------------------------------------
 
@@ -27,7 +65,6 @@ end
 
 traced_array(::Type{T}, value, dims::Tuple) where {T} = Reactant.TracedRArray{T,length(dims)}((), value, dims)
 traced_number(::Type{T}, value) where {T} = TracedRNumber{T}((), value)
-traced_eltype(x) = Reactant.unwrapped_eltype(x)
 mlir_value(x::Union{Reactant.TracedRArray,TracedRNumber}) = x.mlir_data
 
 is_traced(_) = false
@@ -92,14 +129,6 @@ function outside_autodiff(f)
         Reactant.WITHIN_AUTODIFF[] = prev
     end
 end
-
-"""
-    native(f, args...)
-
-`f(args...)` run as ordinary Julia during a trace: code that builds functions and calls through MLIR, which Reactant's
-tracing rewrite must not interpret.
-"""
-native(f, args...) = Reactant.call_with_native(f, args...)
 
 unpack_scalar(v) = Reactant.@allowscalar v[1]
 
@@ -178,107 +207,3 @@ compile_program(f, args; kwargs...) = Reactant.Compiler.compile(f, args; kwargs.
 Inside a trace: call the `main` of the MLIR module `text` on `args`, returning all of its results.
 """
 call_text(text, args...) = Reactant.Ops.hlo_call(text, args...)
-
-func_ops(mod) = [o for o in MLIR.IR.body(mod) if MLIR.IR.name(o) == "func.func"]
-func_name(op) = String(MLIR.IR.getattr(op, "sym_name"))
-func_type_text(op) = string(MLIR.IR.getattr(op, "function_type"))
-
-# The input and result types of a function, each as text.
-function func_signature(op)
-    ft = MLIR.IR.Type(MLIR.IR.getattr(op, "function_type"))
-    return String[string(MLIR.IR.input(ft, i)) for i in 1:MLIR.IR.ninputs(ft)],
-           String[string(MLIR.IR.result(ft, i)) for i in 1:MLIR.IR.nresults(ft)]
-end
-set_public!(op) = (MLIR.IR.rmattr!(op, "sym_visibility"); op)
-set_private!(op) = MLIR.IR.setattr!(op, "sym_visibility", MLIR.IR.Attribute("private"))
-set_no_inline!(op) = MLIR.IR.setattr!(op, "no_inline", MLIR.IR.UnitAttribute())
-
-function each_op(f, op::MLIR.IR.Operation)
-    f(op)
-    for r in op, b in r, o in b
-        each_op(f, o)
-    end
-end
-
-function each_call(f, mod)
-    each_op(o -> MLIR.IR.name(o) == "func.call" && f(o), MLIR.IR.Operation(mod))
-    return nothing
-end
-
-callee(call) = MLIR.IR.flatsymbol(MLIR.IR.getattr(call, "callee"))
-set_callee!(call, name) = MLIR.IR.setattr!(call, "callee", MLIR.IR.FlatSymbolRefAttribute(name))
-
-"""
-    emit_call(callee, operands, result_types) -> results
-
-A `func.call` of `callee` in the block being traced.
-"""
-function emit_call(callee, operands, result_types)
-    call = MLIR.Dialects.func.call(MLIR.IR.Value[operands...]; result_0=MLIR.IR.Type[result_types...],
-        callee=MLIR.IR.FlatSymbolRefAttribute(callee)
-    )
-    return ntuple(i -> MLIR.IR.result(call, i), length(result_types))
-end
-mlir_type(x) = MLIR.IR.type(mlir_value(x))
-
-"""
-    main_signature(mod) -> (inputs, results)
-
-The dimensions of each input and result of the module's entry point, `main`.
-"""
-function main_signature(mod)
-    main = only(o for o in func_ops(mod) if func_name(o) == "main")
-    ft = MLIR.IR.Type(MLIR.IR.getattr(main, "function_type"))
-    return [size(MLIR.IR.input(ft, i)) for i in 1:MLIR.IR.ninputs(ft)],
-           [size(MLIR.IR.result(ft, i)) for i in 1:MLIR.IR.nresults(ft)]
-end
-
-"""
-    passthrough_results(mod) -> Dict{Int,Int}
-
-The results of `main` that return one of its inputs unchanged (result index => input index), also through calls to
-functions that return an argument unchanged (as Enzyme's derivative functions do with the primal arguments). Missing
-one only costs a copy.
-"""
-function passthrough_results(mod)
-    funcs = Dict(func_name(f) => f for f in func_ops(mod))
-    ret(f) = first(MLIR.IR.terminator(b) for r in f for b in r)
-    # The argument of the enclosing function `v` is, or `nothing`. A value a `return` or a top-level call sees is an
-    # argument of its function's (single) block or the result of an op in it.
-    function source(v, depth)
-        MLIR.IR.is_block_arg(v) && return MLIR.IR.block_arg_num(v) + 1
-        (depth > 16 || !MLIR.IR.is_op_res(v)) && return nothing
-        call = MLIR.IR.op_owner(v)
-        MLIR.IR.name(call) == "func.call" || return nothing
-        f = get(funcs, callee(call), nothing)
-        isnothing(f) && return nothing
-        k = source(MLIR.IR.operand(ret(f), MLIR.IR.op_res_num(v) + 1), depth + 1)
-        return isnothing(k) ? nothing : source(MLIR.IR.operand(call, k), depth + 1)
-    end
-    r = ret(funcs["main"])
-    d = Dict{Int,Int}()
-    for i in 1:MLIR.IR.noperands(r)
-        k = source(MLIR.IR.operand(r, i), 0)
-        isnothing(k) || (d[i] = k)
-    end
-    return d
-end
-
-"""
-    entry_reverses_dims() -> Bool
-
-Whether Reactant's entry point takes and returns N-d arrays with their dimensions reversed (row-major), as it has so
-far. Asked of Reactant once per session, on a non-square array, rather than assumed.
-"""
-function entry_reverses_dims()
-    r = ENTRY_REVERSES[]
-    isnothing(r) || return r
-    probe = Reactant.to_rarray(zeros(Float32, 2, 3))
-    ins = with_context(ctx -> first(main_signature(trace_module(ctx, x -> x .+ 1.0f0, (probe,)))))
-    r = only(ins) == (3, 2) ? true : only(ins) == (2, 3) ? false :
-        error("KernelDispatch: Reactant's entry point takes a 2×3 array as $(only(ins)); expected (2, 3) or (3, 2)")
-    ENTRY_REVERSES[] = r
-    return r
-end
-
-const ENTRY_REVERSES = Ref{Union{Nothing,Bool}}(nothing)

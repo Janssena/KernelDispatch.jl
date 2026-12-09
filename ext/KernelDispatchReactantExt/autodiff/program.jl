@@ -1,4 +1,4 @@
-# The two stages of `KD.compile_autodiff`, and `KD.compile_traced` (what `KD.@compile` calls).
+# The two stages of `KD.Experimental.compile_autodiff`, and `KD.Experimental.compile_traced` (what `KD.Experimental.@compile` calls).
 #
 # Stage 1 traces `f` on its arguments as Reactant's own compile does (`FlatProgram`), with its kernel calls as stand-ins,
 # runs Reactant's passes up to and including Enzyme, redirects the stand-ins (rewrite.jl) and prints the module. Its
@@ -7,7 +7,7 @@
 # results into the first stage's result and writes the updates into the arguments. So Reactant itself takes the arguments
 # apart, builds the result and writes back in place, and nothing here rebuilds a user's types.
 
-using Base.ScopedValues: ScopedValue, with
+using ScopedValues: ScopedValue, with
 
 # Stage 1's entry point: `f(args...)`, returning the device arrays of its result, then the new value of every one of the
 # arguments' that `f` updated. `FIRST_STAGE` takes what stage 2 needs: not a field, as Reactant walks those.
@@ -70,11 +70,11 @@ function _held(args, paths, leaf)
 end
 
 function _replacement(now, leaf, path)
-    is_traced(now) && traced_eltype(now) === traced_eltype(leaf) && _dims(now) == _dims(leaf) &&
-        return KD.materialize(now)
+    is_traced(now) && KD.realtype(eltype(now)) === KD.realtype(eltype(leaf)) && _dims(now) == _dims(leaf) &&
+        return materialize_leaf(now)
     throw(ArgumentError("compile_autodiff: `f` replaced the device array at argument path $path, a " *
-        "$(traced_eltype(leaf)) array of size $(_dims(leaf)), with $(is_traced(now) ?
-        "a $(traced_eltype(now)) array of size $(_dims(now))" : "a $(typeof(now))"); it can only be updated by one of " *
+        "$(KD.realtype(eltype(leaf))) array of size $(_dims(leaf)), with $(is_traced(now) ?
+        "a $(KD.realtype(eltype(now))) array of size $(_dims(now))" : "a $(typeof(now))"); it can only be updated by one of " *
         "the same element type and size"
     ))
 end
@@ -112,7 +112,7 @@ function _run_second(text, args)
     leaves, paths = traced_leaves(args)
     at(path) = leaves[findfirst(ps -> path in ps, paths)]
     res = call_text(text, [_revd(at(path), r) for (path, r) in zip(p.params, p.inrev)]...)
-    vals = [KD.materialize(_revd(res[i], p.outrev[i])) for i in eachindex(p.outrev)]
+    vals = [materialize_leaf(_revd(res[i], p.outrev[i])) for i in eachindex(p.outrev)]
     for (k, leaf) in enumerate(p.outleaves)
         set_value!(leaf, mlir_value(vals[k]); forget_paths=true)       # stage 1's object, now holding this trace's value
     end
@@ -134,7 +134,7 @@ function _first_stage(f, args, fn_kwargs, kwargs, masks=Dict{Int,Any}())
     prog, record = FlatProgram(f), Ref{Any}(nothing)
     rev = entry_reverses_dims()
     opts = compile_options(kwargs)
-    stage = KD.with_two_stage(:standin, masks) do session
+    stage = with_two_stage(:standin, masks) do session
         with_context() do ctx
             mod = with(() -> trace_module(ctx, prog, args; fn_kwargs), FIRST_STAGE => record)
             run_pipeline!(mod, pre_enzyme_pipeline(opts), "kd_enzyme")
@@ -190,24 +190,26 @@ function (c::CompiledAutodiff)(args...)
     end
     return c.thunk(c.text, args...)
 end
-Base.show(io::IO, c::CompiledAutodiff) = print(io, "KernelDispatch.compile_autodiff program ($(c.nin) arrays in, ",
+Base.show(io::IO, c::CompiledAutodiff) = print(io, "KernelDispatch.Experimental.compile_autodiff program ($(c.nin) arrays in, ",
     "$(c.nout) out", c.nupdated == 0 ? "" : ", $(c.nupdated) updated", ")")
 
-function KD.compile_autodiff(f, args...; fn_kwargs=(;), kwargs...)
-    text, plan, nin, shared = _first_stage(f, args, fn_kwargs, kwargs)
-    thunk = with(SECOND_STAGE => plan) do
-        compile_program(_second, (text, args...); kwargs...)
+function KD.Experimental.compile_autodiff(f, args...; fn_kwargs=(;), kwargs...)
+    return with_untested_notice() do
+        text, plan, nin, shared = _first_stage(f, args, fn_kwargs, kwargs)
+        thunk = with(SECOND_STAGE => plan) do
+            compile_program(_second, (text, args...); kwargs...)
+        end
+        CompiledAutodiff(thunk, text, nin, length(plan.outleaves), length(plan.writeback), shared)
     end
-    
-    return CompiledAutodiff(thunk, text, nin, length(plan.outleaves), length(plan.writeback), shared)
 end
 
-KD.code_autodiff(f, args...; fn_kwargs=(;), kwargs...) = first(_first_stage(f, args, fn_kwargs, kwargs))
+KD.Experimental.code_autodiff(f, args...; fn_kwargs=(;), kwargs...) =
+    with_untested_notice(() -> first(_first_stage(f, args, fn_kwargs, kwargs)))
 
-function KD.compile_traced(f, args...; fn_kwargs=(;), kwargs...)
+function KD.Experimental.compile_traced(f, args...; fn_kwargs=(;), kwargs...)
     # The flag decides, not the exception: Reactant's tracer may wrap what the kernel call threw, and user code may catch it
     # (a `try` around a kernel call), which must not leave its fallback compiled.
-    thunk, two_stage = KD.with_two_stage(:detect) do session
+    thunk, two_stage = with_two_stage(:detect) do session
         try
             t = compile_program(f, args; fn_kwargs, kwargs...)
             (t, session.detected[])
@@ -216,5 +218,5 @@ function KD.compile_traced(f, args...; fn_kwargs=(;), kwargs...)
             (nothing, true)
         end
     end
-    return two_stage ? KD.compile_autodiff(f, args...; fn_kwargs, kwargs...) : thunk
+    return two_stage ? KD.Experimental.compile_autodiff(f, args...; fn_kwargs, kwargs...) : thunk
 end
