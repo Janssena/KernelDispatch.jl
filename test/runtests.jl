@@ -30,7 +30,7 @@ const CPU_SECTIONS = ["kernels", "inference", "preferences", "device_utils", "sd
 const EXT_HOST_SECTIONS = ["custom_call", "cuda_launch", "cuda_flat", "traced_vjp_cpu"]      # ext/, no device needed
 const GPU_SECTIONS = ["conformance", "launch", "async", "gpu_inference", "gpu_sdpa", "gpu_device_utils", "mismatch", "traced",
     "traced_autodiff"]
-const EXT_GPU_SECTIONS = ["ext_cuda", "ext_metal", "reactant", "enzyme"]                          # ext/, needs that backend's device
+const EXT_GPU_SECTIONS = ["ext_cuda", "reactant", "enzyme"]                                       # ext/, needs that backend's device
 const GROUPS = ["cpu", "gpu", "ext"]
 known = [GROUPS; CPU_SECTIONS; EXT_HOST_SECTIONS; GPU_SECTIONS; EXT_GPU_SECTIONS]
 unknown = setdiff(ARGS, known)
@@ -163,10 +163,6 @@ has_gpu || !needs_gpu || @warn "the GPU section is skipped: no usable GPU backen
 
             gpu("traced_autodiff") && @testset verbose = VERBOSE "Traced gradients through kernels (compile_autodiff)" begin
                 include("gpu/traced_autodiff.test.jl")
-            end
-
-            ext_gpu("ext_metal") && GPU === :metal && @testset verbose = VERBOSE "Metal: the jax-mps plugin" begin
-                include("ext/metal/plugin.test.jl")
             end
 
             ext_gpu("ext_cuda") && GPU === :cuda && @testset verbose = VERBOSE "CUDA extension" begin

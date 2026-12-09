@@ -1,9 +1,0 @@
-[[jax_mps_plugin]]
-arch = "aarch64"
-git-tree-sha1 = "77ad26b46b6ce10d72d80f016d576b7e66595d93"
-lazy = true
-os = "macos"
-
-    [[jax_mps_plugin.download]]
-    sha256 = "27d7b4adc41f2a0056e777a7a06ab9391d774eb500defa69485b1326b0569dcb"
-    url = "https://github.com/Janssena/jax-mps/releases/download/kd-v0.11.2.1/jax-mps-kd-v0.11.2.1-aarch64-apple-darwin.tar.gz"

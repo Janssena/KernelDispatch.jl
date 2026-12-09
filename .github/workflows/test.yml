@@ -36,10 +36,6 @@ jobs:
         run: julia --project=test test/runtests.jl cpu
         env:
           JULIA_TEST_VERBOSE: 'true'
-      - name: Test lib/JaxMPSPlugin
-        run: |
-          julia --project=lib/JaxMPSPlugin/test -e 'using Pkg; Pkg.instantiate()'
-          julia --project=lib/JaxMPSPlugin/test lib/JaxMPSPlugin/test/runtests.jl
 
   # The two-stage compile behind `KernelDispatch.@compile` / `compile_autodiff` uses Reactant internals
   # (ext/KernelDispatchReactantExt/autodiff/compat.jl). The job above tests the newest Reactant; this one the oldest

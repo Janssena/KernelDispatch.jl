@@ -220,7 +220,7 @@ What the custom call is differs by backend, and so does what a `forward` must re
 
 | | Metal | CUDA |
 |:--|:--|:--|
-| custom call | `mps.metal_kernel_lib` (the [jax-mps plugin](../backends.md#The-jax-mps-plugin)) | `triton_kernel_call_ffi`, XLA's own kernel-call handler |
+| custom call | `mps.metal_kernel_lib` (the jax-mps plugin; set `JAX_MPS_PLUGIN` to its library) | `triton_kernel_call_ffi`, XLA's own kernel-call handler |
 | scalar arguments | any size, as bytes | 1, 4 or 8 bytes (so not `Float16`) |
 | `threadgroup` | up to the pipeline's limit | a multiple of 32, at most 1024 |
 | outputs | `OutArray(...; zero=true)` is zero-filled, others are not | every output starts as zeros |
