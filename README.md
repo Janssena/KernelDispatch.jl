@@ -8,7 +8,7 @@
 # KernelDispatch.jl
 
 <p align="center">
-  <img src="assets/logo.png" alt="KernelDispatch.jl logo" width="200">
+  <img src="assets/logo.svg" alt="KernelDispatch.jl logo" width="200">
 </p>
 
 Simplify working with compiled kernel binaries built anywhere, directly in Julia!
