@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Traced launches compile with GPUCompiler 2.** A custom call with operands of mixed types and ranks, such as a
+  `Float16` attention gradient, failed with "Relocation ... refers to conflicting values". The text of the call is now
+  built outside Reactant's rewrite. GPUCompiler fixes the cause in 2.24, which Reactant's compat does not allow yet.
+
 ## 0.3.0 - 2026-12-09
 
 ### Changed

@@ -103,8 +103,14 @@ function _embed_custom_call(call_target_name::AbstractString, operands, result_s
     any(isempty, result_shapes) && throw(ArgumentError(
         "a custom call result must have at least one dimension, got shapes $(collect(result_shapes))"))
 
-    operand_types = [(KD.realtype(eltype(x)), size(x)) for x in operands]
-    text = _custom_call_text(call_target_name, operand_types, result_shapes;
-        backend_config, result_eltypes, api_version, output_operand_aliases)
+    # `native`: rewritten by Reactant, building the text fails to compile with GPUCompiler 2 ("conflicting values").
+    text = native(_describe_call, call_target_name, operands, result_shapes, backend_config, result_eltypes,
+        api_version, output_operand_aliases)
     return Reactant.Ops.hlo_call(text, operands...)   # a tuple, one traced array per result
+end
+
+function _describe_call(target, operands, result_shapes, backend_config, result_eltypes, api_version, aliases)
+    operand_types = [(KD.realtype(eltype(x)), size(x)) for x in operands]
+    return _custom_call_text(target, operand_types, result_shapes;
+        backend_config, result_eltypes, api_version, output_operand_aliases=aliases)
 end
