@@ -97,7 +97,8 @@ has_gpu || !needs_gpu || @warn "the GPU section is skipped: no usable GPU backen
     # Backend-specific tests that need no device: Reactant on the CPU client, or a child process that loads the
     # extension. Run with the CPU group, or on their own with `ext`.
     @testset verbose = VERBOSE "Backend extensions (host only)" begin
-        ext_host("custom_call") && @testset verbose = VERBOSE "Metal: custom_call (traced, CPU client)" begin
+        ext_host("custom_call") && @testset verbose = VERBOSE "custom_call (traced, CPU client)" begin
+            include("ext/reactant/custom_call_compile.test.jl")
             include("ext/metal/custom_call.test.jl")      # Reactant, but never runs a kernel
         end
 
