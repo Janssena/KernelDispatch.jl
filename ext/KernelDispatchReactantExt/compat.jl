@@ -5,7 +5,7 @@
 const MLIR = Reactant.MLIR
 
 # `TESTED_MAX` is the newest Reactant the CI sweep has passed on; a newer one gets a notice at the first two-stage compile (`with_untested_notice`).
-const TESTED_MAX = v"0.2.318"
+const TESTED_MAX = v"0.2.323"
 
 reactant_untested(version=pkgversion(Reactant)) = version !== nothing && version > TESTED_MAX
 
